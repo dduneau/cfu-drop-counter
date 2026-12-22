@@ -78,8 +78,12 @@ if (!requireNamespace("shinylive", quietly = TRUE))
   stop('Install shinylive first: install.packages("shinylive")')
 shinylive::export("LoadEstimateApp", OUT)
 if (!file.exists(".nojekyll")) file.create(".nojekyll")   # at the root, where Pages reads it
-site <- readLines(file.path(OUT, "app.json"), warn = FALSE)
-ok   <- any(grepl(paste0("APP_VERSION <- .", version), site))
+# app.json holds app.R as a JSON string, with its quotes escaped, so the file is
+# decoded before being searched rather than read as text.
+bundle <- jsonlite::fromJSON(file.path(OUT, "app.json"), simplifyVector = FALSE)
+inside <- paste(vapply(bundle, function(f) if (is.character(f$content)) f$content else "", ""),
+                collapse = "\n")
+ok <- grepl(paste0('APP_VERSION <- "', version, '"'), inside, fixed = TRUE)
 cat(OUT, "/app.json holds: ", if (ok) "the new code" else
     "THE OLD CODE - the export did not take", "\n", sep = "")
 if (!ok) stop("Do not push: the page was not rebuilt from the current app.R")

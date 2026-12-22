@@ -1,0 +1,1954 @@
+<title>CFU Drop Counter</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: an instrument window. Header bar with four steps; the work surface below,
+   with the scan always on a dark stage and controls on a quiet side panel. */
+:root {
+  --bg: #e9ecea;
+  --surface: #f7f8f7;
+  --raised: #ffffff;
+  --ink: #18201c;
+  --ink-2: #4c5852;
+  --ink-3: #7d8983;
+  --line: #d3d9d5;
+  --accent: #b9770e;
+  --accent-ink: #ffffff;
+  --accent-soft: #f6e7c8;
+  --good: #2f8a55;
+  --warn: #b65c12;
+  --bad: #c03a3a;
+  --stage: #0c0e0d;
+  --stage-ink: #e8ece9;
+  --focus: #2b6cb0;
+  --f-display: "Archivo Narrow", "Arial Narrow", "Roboto Condensed", sans-serif;
+  --f-body: "IBM Plex Sans", -apple-system, "Segoe UI", Roboto, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --r: 8px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101412; --surface: #171c19; --raised: #1e2420; --ink: #e5eae7; --ink-2: #aab5af; --ink-3: #7a8680;
+    --line: #2b332f; --accent: #e3a33a; --accent-ink: #1a1306; --accent-soft: #3a2c12;
+    --good: #5cc287; --warn: #e5934a; --bad: #ef6b6b; --stage: #070908; --stage-ink: #e8ece9; --focus: #7fb0ea;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #101412; --surface: #171c19; --raised: #1e2420; --ink: #e5eae7; --ink-2: #aab5af; --ink-3: #7a8680;
+  --line: #2b332f; --accent: #e3a33a; --accent-ink: #1a1306; --accent-soft: #3a2c12;
+  --good: #5cc287; --warn: #e5934a; --bad: #ef6b6b; --stage: #070908; --stage-ink: #e8ece9; --focus: #7fb0ea;
+  color-scheme: dark;
+}
+html { box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+html, body { height: 100%; }
+[hidden] { display: none !important; }
+img { max-width: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.45; display: flex; flex-direction: column; overflow: hidden; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+* { box-sizing: border-box; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.bar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; background: var(--surface); border-bottom: 1px solid var(--line);
+  padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.brand { font-family: var(--f-display); font-weight: 700; font-size: 20px; letter-spacing: .01em; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.brand i { width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #f3e6c4 0 30%, #d8c08a 31% 60%, transparent 61%), var(--stage); box-shadow: inset 0 0 0 2px var(--line); display: inline-block; }
+.brand .ver { font-family: var(--f-mono); font-size: 12px; font-weight: 500; color: var(--ink-3); letter-spacing: 0; align-self: center; border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; }
+.steps { display: flex; gap: 4px; flex-wrap: wrap; }
+.steps button { border: 1px solid transparent; background: none; padding: 6px 12px; border-radius: 999px; color: var(--ink-2); cursor: pointer; font-weight: 500; display: flex; gap: 6px; align-items: center; }
+.steps button b { font-family: var(--f-mono); font-size: 12px; color: var(--ink-3); font-weight: 500; }
+.steps button[aria-current="page"] { background: var(--ink); color: var(--surface); }
+.steps button[aria-current="page"] b { color: var(--surface); opacity: .7; }
+.steps button:disabled { opacity: .4; cursor: default; }
+.status { margin-left: auto; font-size: 13px; color: var(--ink-3); display: flex; gap: 12px; align-items: center; min-width: 0; }
+.status span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+main { flex: 1; min-height: 0; position: relative; }
+.view { position: absolute; inset: 0; overflow: auto; }
+.pad { padding-block: 20px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+
+h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-spacing: .02em; margin: 0 0 10px; text-wrap: balance; }
+.lead { color: var(--ink-2); max-width: 62ch; margin: 0 0 18px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 16px; max-width: 1200px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; min-width: 0; }
+.hint { color: var(--ink-3); font-size: 13px; margin: 6px 0 0; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.col { display: flex; flex-direction: column; gap: 8px; }
+label.lbl { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); font-weight: 600; }
+
+input[type=text], input[type=number], select { background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; min-width: 0; }
+input[type=number] { width: 7em; }
+input[type=color] { width: 36px; height: 34px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); }
+input[type=range] { accent-color: var(--accent); width: 100%; }
+
+.btn { border: 1px solid var(--line); background: var(--raised); border-radius: 6px; padding: 8px 14px; cursor: pointer; font-weight: 500; display: inline-flex; gap: 6px; align-items: center; justify-content: center; white-space: nowrap; }
+.btn:hover { border-color: var(--ink-3); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.06); }
+.btn.ghost { background: transparent; }
+.btn.small { padding: 5px 10px; font-size: 13px; }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.on { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.x { border: none; background: none; color: var(--ink-3); cursor: pointer; font-size: 18px; line-height: 1; padding: 4px 6px; }
+.x:hover { color: var(--bad); }
+
+.tbl { display: grid; gap: 6px; }
+.tbl .tr { display: grid; gap: 6px; align-items: center; }
+.fields .tr { grid-template-columns: 6.8em minmax(0, 1.25fr) minmax(0, 1fr) 28px; }
+.types .tr { grid-template-columns: 58px minmax(0, 1fr) 4em 28px; }
+.tbl .th { font-size: 12px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--raised); }
+.seg button { border: none; background: none; padding: 7px 12px; cursor: pointer; font-size: 14px; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+
+.dil-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; }
+.dil-grid label { display: flex; flex-direction: column; font-size: 12px; color: var(--ink-3); gap: 2px; }
+.dil-grid input { width: 100%; }
+
+.scanbox { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.thumb { width: 120px; height: 90px; border-radius: 6px; background: var(--stage); object-fit: contain; border: 1px solid var(--line); }
+.filebtn { position: relative; overflow: hidden; }
+.filebtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+details.adv { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 4px; }
+details.adv summary { cursor: pointer; font-weight: 500; color: var(--ink-2); }
+details.adv summary span { color: var(--ink-3); font-family: var(--f-mono); font-size: 13px; margin-left: 6px; }
+details.adv[open] summary { margin-bottom: 6px; }
+.footer-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 18px; max-width: 1200px; flex-wrap: wrap; }
+
+/* Grid + count views share a stage + side panel layout */
+.split { display: grid; grid-template-columns: minmax(0, 1fr) 360px; height: 100%; }
+.stage { background: var(--stage); position: relative; min-height: 0; overflow: hidden; touch-action: none; }
+.stage canvas { position: absolute; left: 0; top: 0; touch-action: none; }
+.side { background: var(--surface); border-left: 1px solid var(--line); overflow: auto; min-width: 0;
+  padding-block: 16px; padding-left: 16px; padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 18px; }
+.side section { display: flex; flex-direction: column; gap: 8px; }
+.side .sep { border-top: 1px solid var(--line); }
+
+.wellhead { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.wellname { font-family: var(--f-display); font-weight: 700; font-size: 44px; line-height: 1; letter-spacing: .01em; }
+.wellpos { font-family: var(--f-mono); color: var(--ink-3); font-size: 13px; }
+.pill { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; border: 1px solid currentColor; text-transform: uppercase; letter-spacing: .05em; }
+.pill.auto { color: var(--warn); }
+.pill.seen { color: var(--ink-3); }
+.pill.edited { color: var(--good); }
+
+.typelist { display: flex; flex-direction: column; gap: 6px; }
+.trow { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: stretch; }
+.tsel { display: grid; grid-template-columns: 16px 1fr auto; align-items: center; gap: 10px; border: 1px solid var(--line); background: var(--raised); border-radius: 8px; padding: 8px 12px; cursor: pointer; text-align: left; }
+.tsel[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.tsel .sw { width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(0,0,0,.25); }
+.tsel .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tsel .nm small { font-family: var(--f-mono); color: var(--ink-3); font-weight: 500; margin-left: 6px; }
+.tsel .ct { font-family: var(--f-mono); font-weight: 600; font-size: 26px; font-variant-numeric: tabular-nums; }
+.tm { border: 1px solid var(--line); background: var(--raised); border-radius: 8px; padding: 0 10px; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--ink-2); line-height: 1.15; }
+.tm[aria-pressed="true"] { background: var(--warn); border-color: var(--warn); color: #fff; }
+
+.flags { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.flags .btn[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+
+.navrow { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.navrow .btn { padding: 12px; font-size: 16px; }
+
+.map { display: grid; gap: 3px; font-family: var(--f-mono); font-size: 11px; }
+.map button { aspect-ratio: 1; border: 1px solid var(--line); background: var(--raised); border-radius: 4px; padding: 0; cursor: pointer; font-variant-numeric: tabular-nums; color: var(--ink-2); min-width: 0; font-weight: 500; }
+.map button.auto { background: var(--accent-soft); border-color: transparent; color: var(--ink); }
+.map button.seen { background: var(--raised); color: var(--ink); }
+.map button.edited { background: var(--raised); color: var(--good); border-color: var(--good); }
+.map button.na { color: var(--ink-3); background: repeating-linear-gradient(45deg, transparent 0 3px, var(--line) 3px 4px); }
+.map button.inf { color: var(--warn); font-weight: 600; }
+.map button.cur { outline: 2px solid var(--ink); outline-offset: 1px; }
+.map .mh { aspect-ratio: auto; border: none; background: none; color: var(--ink-3); cursor: default; display: grid; place-items: center; }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--ink-3); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; border: 1px solid var(--line); }
+
+.stage-overlay { position: absolute; left: 12px; top: 12px; color: var(--stage-ink); font-family: var(--f-mono); font-size: 13px; background: rgba(0,0,0,.55); padding: 4px 8px; border-radius: 4px; pointer-events: none; }
+.stage-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border-radius: 8px; border: 1px solid rgba(255,255,255,.18); background: rgba(0,0,0,.45); color: #fff; font-size: 26px; cursor: pointer; display: grid; place-items: center; }
+.stage-nav.l { left: 10px; } .stage-nav.r { right: 10px; }
+.peek { position: absolute; left: 12px; bottom: 14px; padding: 10px 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,.25); background: rgba(0,0,0,.55); color: #fff; font: 600 14px var(--f-body); cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.peek[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.progress { position: absolute; inset: auto 0 0 0; height: 4px; background: rgba(255,255,255,.12); }
+.progress b { display: block; height: 100%; background: var(--accent); width: 0; transition: width .1s; }
+
+.toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--ink); color: var(--surface); padding: 10px 16px; border-radius: 8px; font-size: 14px; z-index: 30; box-shadow: 0 6px 24px rgba(0,0,0,.25); max-width: calc(100% - 32px); }
+
+.kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.kv div { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.kv b { display: block; font-family: var(--f-mono); font-size: 24px; font-variant-numeric: tabular-nums; }
+.kv span { font-size: 12px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .05em; }
+.platetbl { overflow-x: auto; }
+.platetbl table { border-collapse: collapse; font-family: var(--f-mono); font-size: 13px; font-variant-numeric: tabular-nums; }
+.platetbl th { color: var(--ink-3); font-weight: 500; padding: 4px 6px; }
+.platetbl td { border: 1px solid var(--line); padding: 5px 7px; text-align: center; min-width: 42px; background: var(--raised); }
+.platetbl td.inf { color: var(--warn); font-weight: 600; }
+.platetbl td.na { color: var(--ink-3); }
+.platetbl td.auto { background: var(--accent-soft); }
+pre.preview { background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 10px; overflow-x: auto; font-family: var(--f-mono); font-size: 12px; margin: 0; max-height: 220px; }
+.msg { font-size: 14px; }
+.msg.ok { color: var(--good); } .msg.err { color: var(--bad); } .msg.warn { color: var(--warn); }
+
+/* tune tab */
+.tunestage { overflow: auto; touch-action: auto; }
+.tgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 12px; }
+.tile { position: relative; border: 1px solid rgba(255,255,255,.14); border-radius: 8px; overflow: hidden; background: #000; cursor: pointer; padding: 0; }
+.tile canvas { position: static; display: block; width: 100%; aspect-ratio: 1; max-width: 100%; }
+.tile span { position: absolute; left: 6px; top: 6px; font: 600 12px var(--f-mono); color: #fff; background: rgba(0,0,0,.6); padding: 2px 6px; border-radius: 4px; }
+.tile:focus-visible { outline: 2px solid var(--accent); }
+@media (max-width: 560px) { .tgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* help tab */
+.help { max-width: 74ch; line-height: 1.6; padding-bottom: 40px; }
+.help h1 { font-family: var(--f-display); font-weight: 700; font-size: 30px; margin: 4px 0 8px; text-wrap: balance; }
+.help h2 { font-family: var(--f-display); font-weight: 600; font-size: 21px; margin: 32px 0 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+.help h3 { font-size: 16px; margin: 22px 0 6px; }
+.help p, .help li { color: var(--ink); }
+.help ul, .help ol { padding-left: 1.3em; }
+.help li + li { margin-top: 4px; }
+.help code { font-family: var(--f-mono); font-size: .88em; background: var(--raised); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.help pre { background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; overflow-x: auto; }
+.help pre code { border: none; padding: 0; background: none; }
+.help table { border-collapse: collapse; font-size: 14px; display: block; overflow-x: auto; max-width: 100%; }
+.help th, .help td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+.help th { background: var(--surface); }
+.help td code { white-space: nowrap; }
+.codebox { margin: 12px 0 20px; }
+.codebox .row { margin-bottom: 6px; }
+.codebox pre { max-height: 420px; overflow: auto; margin: 0; font-size: 12.5px; line-height: 1.45; }
+/* load tab */
+.dt { overflow: auto; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); }
+.dt.tall { max-height: 62vh; }
+.dt table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; width: max-content; min-width: 100%; }
+.dt th { position: sticky; top: 0; background: var(--surface); text-align: left; font-weight: 600; color: var(--ink-2); padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; z-index: 1; }
+.dt td { padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.dt td.n { font-family: var(--f-mono); text-align: right; }
+.dt tr:last-child td { border-bottom: none; }
+.st { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; }
+.st.det { color: var(--good); } .st.nd { color: var(--ink-2); } .st.abv { color: var(--warn); } .st.fail { color: var(--bad); }
+.filelist { display: flex; flex-direction: column; gap: 6px; }
+.fileitem { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
+.fileitem > div > b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.fileitem small { color: var(--ink-3); display: block; }
+.fileitem small.err { color: var(--bad); }
+.fileitem.current { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.fileitem .acts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.fileitem small .warn { color: var(--warn); }
+.chk { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.chk input { margin-top: 4px; accent-color: var(--accent); }
+.radios { display: flex; flex-direction: column; gap: 6px; }
+.radios label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.radios input { margin-top: 4px; accent-color: var(--accent); }
+.flag { border-left: 3px solid var(--line); padding: 6px 10px; background: var(--raised); border-radius: 0 6px 6px 0; font-size: 14px; }
+.flag.block { border-color: var(--bad); } .flag.warn { border-color: var(--warn); } .flag.info { border-color: var(--focus); } .flag.ok { border-color: var(--good); }
+.checks details { border-top: 1px solid var(--line); padding-top: 8px; }
+.checks summary { cursor: pointer; font-weight: 500; color: var(--ink-2); margin-bottom: 6px; }
+pre.code { background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-family: var(--f-mono); font-size: 12px; margin: 6px 0; overflow-x: auto; }
+@media (max-width: 900px) {
+  .split { grid-template-columns: 1fr; grid-template-rows: auto auto; height: auto; min-height: 100%; }
+  .stage { height: min(100vw, 70vh); }
+  .tunestage { height: auto; max-height: none; }
+  .side { border-left: none; border-top: 1px solid var(--line); overflow: visible; }
+  .view.splitview { overflow: auto; }
+  .status { margin-left: 0; width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<header class="bar">
+  <div class="brand"><i aria-hidden="true"></i>CFU Drop Counter <span class="ver" id="app-ver"></span></div>
+  <nav class="steps" aria-label="Steps">
+    <button data-view="setup"><b>1</b>Setup</button>
+    <button data-view="grid"><b>2</b>Grid</button>
+    <button data-view="tune"><b>3</b>Tune</button>
+    <button data-view="count"><b>4</b>Count</button>
+    <button data-view="export"><b>5</b>Export</button>
+    <button data-view="load"><b>6</b>Load</button>
+    <button data-view="method">Method</button>
+    <button data-view="help">Help</button>
+  </nav>
+  <div class="status"><span id="st-file">No scan loaded</span><span id="st-save"></span></div>
+</header>
+
+<main>
+  <!-- SETUP -->
+  <section class="view pad" id="v-setup" hidden>
+    <p class="lead">Each plate is saved on this device as you count, so you can leave and come back to any plate in the list. Load the scan, describe the plate, then place the drop grid on it.</p>
+    <div class="card col" id="plates-card" style="max-width:1200px; margin-bottom:16px">
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">Plates on this device</h2><button class="btn small" id="new-plate">New plate</button></div>
+      <div class="filelist" id="plate-list"></div>
+      <div class="hint" id="storage-info" style="margin:0"></div>
+    </div>
+    <div class="cards">
+      <div class="card">
+        <h2>Scan</h2>
+        <div class="scanbox">
+          <img class="thumb" id="thumb" alt="" hidden>
+          <div class="col">
+            <div class="row">
+              <span class="btn primary filebtn">Choose scan…<input type="file" id="file" accept="image/*,.tif,.tiff"></span>
+              <button class="btn" id="btn-sample">Use example scan</button>
+              <span class="btn filebtn">Open progress file…<input type="file" id="pfile" accept=".json,application/json"></span>
+            </div>
+            <div id="scan-info" class="hint">PNG or JPEG. TIFF opens in Safari only.</div>
+            <div id="prog-info" class="msg" hidden></div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Plate information</h2>
+        <div class="tbl fields" id="fields"></div>
+        <div class="row" style="margin-top:8px"><button class="btn small" id="add-field">Add field</button></div>
+        <p class="hint">These become the first columns of the COUNTS file, one value for the whole plate.</p>
+      </div>
+      <div class="card">
+        <h2>Colony types</h2>
+        <div class="tbl types" id="types"></div>
+        <div class="row" style="margin-top:8px"><button class="btn small" id="add-type">Add type</button></div>
+        <p class="hint">Key: keyboard shortcut to pick the type when a keyboard is attached.</p>
+      </div>
+      <div class="card">
+        <h2>Plate format</h2>
+        <div class="col">
+          <div class="row"><input type="number" id="nrows" min="1" max="26" style="width:5em" aria-label="Rows"><span>rows ×</span><input type="number" id="ncols" min="1" max="48" style="width:5em" aria-label="Columns"><span>columns</span></div>
+          <div class="col" id="fmt-lock" hidden style="gap:6px">
+            <p class="hint" style="margin:0">Locked: this plate already has counts, and they belong to this format. To change it, clear all the counts of this plate first.</p>
+            <div class="row"><button class="btn small" id="fmt-clear">Clear all counts of this plate</button>
+              <span id="fmt-confirm" hidden><span class="msg warn" style="font-size:13px">Remove every mark and flag on all drops?</span> <button class="btn small primary" id="fmt-yes">Clear</button> <button class="btn small" id="fmt-no">Keep</button></span></div>
+          </div>
+          <details class="adv" id="adv">
+            <summary>Volume and dilution <span id="adv-sum"></span></summary>
+            <p class="hint">Not used for counting. They are written into the Volume and Dilution columns of the COUNTS file so the load-estimation app can read them.</p>
+            <div class="col">
+              <div class="row"><label class="lbl" for="vol" style="min-width:9em">Volume per drop</label><input type="number" id="vol" step="any" min="0"><span class="hint" style="margin:0">µL</span></div>
+              <div class="row"><label class="lbl" style="min-width:9em">Dilution</label>
+                <div class="seg" id="dilmode"><button data-m="plate">Whole plate</button><button data-m="row">Per row</button><button data-m="col">Per column</button></div>
+              </div>
+              <div id="dil-inputs"></div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </div>
+    <div class="footer-actions"><button class="btn primary" id="to-grid" disabled>Place the grid →</button></div>
+  </section>
+
+  <!-- GRID -->
+  <section class="view splitview" id="v-grid" hidden>
+    <div class="split">
+      <div class="stage" id="g-stage"><canvas id="g-canvas"></canvas><div class="progress" id="g-prog" hidden><b></b></div></div>
+      <aside class="side">
+        <section>
+          <h2>Place the drop grid</h2>
+          <p class="hint" style="margin:0">Drag the four corner markers onto the centres of the corner drops (<span id="corner-names">A1, A12, H1, H12</span>). A magnifier shows the area under your finger. Then tap <b>Snap to wells</b>: it fits the grid to the well rims when each circle is already within about a fifth of a well of its place.</p>
+          <div class="row"><button class="btn" id="snap">Snap to wells</button><button class="btn" id="zoom">Zoom to grid</button><button class="btn ghost" id="grid-reset">Reset corners</button></div>
+          <div id="snap-msg" class="msg"></div>
+        </section>
+        <section class="sep"></section>
+        <section>
+          <button class="btn primary" id="to-tune">Next: tune the detection →</button>
+        </section>
+      </aside>
+    </div>
+  </section>
+
+  <!-- TUNE -->
+  <section class="view splitview" id="v-tune" hidden>
+    <div class="split">
+      <div class="stage tunestage" id="t-stage">
+        <div class="tgrid" id="t-grid"></div>
+        <div class="progress" id="t-prog" hidden><b></b></div>
+      </div>
+      <aside class="side">
+        <section>
+          <h2>Tune the detection</h2>
+          <p class="hint" style="margin:0">These drops were picked across the plate, from empty to crowded. Adjust the settings until the circles match the colonies, then run the detection. Tap a drop to open it in Count.</p>
+          <div class="row"><button class="btn small" id="t-other">Show other drops</button><span class="hint" id="t-status" style="margin:0"></span></div>
+        </section>
+        <section>
+          <label class="lbl">Colonies on this scan</label>
+          <div class="seg" id="bgmode"><button data-bg="dark">Pale on dark agar</button><button data-bg="light">Dark on light agar</button></div>
+          <p class="hint" style="margin:0">Chosen from the scan when it is loaded. Pale on dark: scanned by reflected light. Dark on light: scanned by transmitted light.</p>
+        </section>
+        <section>
+          <div class="row" style="justify-content:space-between"><label class="lbl">Image used by the detection</label><button class="btn small ghost" id="img-reset">Reset</button></div>
+          <label class="lbl" for="img-b">Brightness <span id="img-b-v"></span></label>
+          <input type="range" id="img-b" min="-0.5" max="0.5" step="0.02">
+          <label class="lbl" for="img-c">Contrast <span id="img-c-v"></span></label>
+          <input type="range" id="img-c" min="-0.5" max="1.5" step="0.05">
+          <label class="lbl" for="img-s">Sharpness <span id="img-s-v"></span></label>
+          <input type="range" id="img-s" min="0" max="3" step="0.1">
+        </section>
+        <section>
+          <label class="lbl" for="maskk">Counting area <span id="maskk-v"></span></label>
+          <input type="range" id="maskk" min="0.30" max="0.52" step="0.01">
+          <label class="lbl" for="sens">Sensitivity <span id="sens-v"></span></label>
+          <input type="range" id="sens" min="-1" max="1" step="0.05">
+          <label class="lbl" for="csize">Colony size <span id="csize-v"></span></label>
+          <input type="range" id="csize" min="0.5" max="1.8" step="0.05">
+          <p class="hint" style="margin:0">Saved with this plate; the next plate starts from the same settings.</p>
+        </section>
+        <section class="sep"></section>
+        <section class="col">
+          <button class="btn primary" id="detect-all">Detect on all drops</button>
+          <button class="btn" id="t-all" hidden>Detect again on every drop…</button>
+          <div class="row" id="t-all-confirm" hidden><span class="msg warn" style="font-size:13px">This also replaces drops you have checked or corrected.</span><button class="btn small primary" id="t-all-yes">Replace all</button><button class="btn small" id="t-all-no">Cancel</button></div>
+          <button class="btn ghost" id="manual-only">Count by hand, no detection</button>
+          <div id="detect-msg" class="msg"></div>
+        </section>
+      </aside>
+    </div>
+  </section>
+
+  <!-- COUNT -->
+  <section class="view splitview" id="v-count" hidden>
+    <div class="split">
+      <div class="stage" id="c-stage">
+        <canvas id="c-canvas"></canvas>
+        <div class="stage-overlay" id="c-overlay"></div>
+        <button class="stage-nav l" id="c-prev" aria-label="Previous drop">‹</button>
+        <button class="stage-nav r" id="c-next" aria-label="Next drop">›</button>
+        <button class="peek" id="c-peek" aria-label="Hold to hide the marks">Hold to hide marks</button>
+        <div class="progress" id="c-prog" hidden><b></b></div>
+      </div>
+      <aside class="side">
+        <section>
+          <div class="wellhead"><span class="wellname" id="c-name">A1</span><span class="wellpos" id="c-pos"></span><span class="pill" id="c-pill"></span></div>
+        </section>
+        <section>
+          <label class="lbl">Tap on the drop adds a colony of the selected type</label>
+          <div class="typelist" id="c-types"></div>
+          <div class="row" style="justify-content:space-between">
+            <span class="hint" style="margin:0">Tap a mark to</span>
+            <div class="seg" id="tapmode"><button data-m="remove">Remove it</button><button data-m="retype">Change type</button></div>
+          </div>
+        </section>
+        <section>
+          <div class="flags">
+            <button class="btn" id="f-empty" aria-pressed="false">Empty drop</button>
+            <button class="btn" id="f-ign" aria-pressed="false">Ignore drop</button>
+            <button class="btn" id="c-clear" style="grid-column: span 2">Clear marks</button>
+            <button class="btn" id="c-undo" disabled>↶ Undo</button>
+            <button class="btn" id="c-redo" disabled>↷ Redo</button>
+          </div>
+        </section>
+        <section>
+          <div class="navrow"><button class="btn" id="c-prev2">‹ Previous</button><button class="btn primary" id="c-next2">Next ›</button></div>
+          <button class="btn ghost small" id="c-nextun">Jump to next unchecked drop</button>
+          <div class="row"><button class="btn small" id="c-progress">Save progress file</button><span id="c-pmsg" class="msg" style="font-size:13px"></span></div>
+        </section>
+        <section class="sep"></section>
+        <section>
+          <label class="lbl">Plate</label>
+          <div class="map" id="c-map"></div>
+          <div class="legend"><span><i style="background:var(--accent-soft)"></i>Detected, not checked</span><span><i></i>Checked</span><span><i style="border-color:var(--good)"></i>Corrected</span></div>
+        </section>
+        <section class="sep"></section>
+        <section>
+          <label class="lbl">Detect again on this drop</label>
+          <label class="lbl" for="d-sens">Sensitivity <span id="d-sens-v"></span></label>
+          <input type="range" id="d-sens" min="-1" max="1" step="0.05">
+          <label class="lbl" for="d-size">Colony size <span id="d-size-v"></span></label>
+          <input type="range" id="d-size" min="0.5" max="1.8" step="0.05">
+          <button class="btn" id="d-redo">Detect again on this drop</button>
+          <p class="hint" style="margin:0">Replaces the marks on this drop only; Undo brings them back. These sliders start from the plate's Tune settings on every drop. Settings for the whole plate are in Tune.</p>
+        </section>
+        <section class="sep"></section>
+        <section>
+          <div class="row" style="justify-content:space-between"><label class="lbl">View</label><button class="btn small ghost" id="v-reset">Reset</button></div>
+          <label class="lbl" for="v-b">Brightness <span id="v-b-v"></span></label>
+          <input type="range" id="v-b" min="-0.5" max="0.5" step="0.02">
+          <label class="lbl" for="v-c">Contrast <span id="v-c-v"></span></label>
+          <input type="range" id="v-c" min="-0.5" max="1.5" step="0.05">
+          <label class="lbl" for="v-s">Sharpness <span id="v-s-v"></span></label>
+          <input type="range" id="v-s" min="0" max="3" step="0.1">
+          <p class="hint" style="margin:0">Changes only what you see here. The image the detection works on is set in Tune.</p>
+        </section>
+      </aside>
+    </div>
+  </section>
+
+  <!-- EXPORT -->
+  <section class="view pad" id="v-export" hidden>
+    <div class="col" style="gap:16px; max-width:1100px">
+      <div class="kv" id="x-kv"></div>
+      <div class="card">
+        <h2>Counts per drop</h2>
+        <div class="platetbl" id="x-table"></div>
+        <p class="hint">Shaded drops were detected but not looked at. Inf = too many to count, NA = ignored.</p>
+      </div>
+      <div class="card col">
+        <h2>COUNTS file</h2>
+        <div class="row"><label class="lbl" for="x-name">File name</label><input type="text" id="x-name" style="flex:1; min-width:220px"></div>
+        <div class="row"><button class="btn primary" id="x-save">Save CSV</button><button class="btn" id="x-copy">Copy CSV text</button><button class="btn" id="x-progress">Save progress file</button><span id="x-msg" class="msg"></span></div>
+        <p class="hint" style="margin:0">The progress file keeps every mark, flag and the grid position, so you can reopen this plate later with the same scan (Setup → Open progress file).</p>
+        <pre class="preview" id="x-preview"></pre>
+      </div>
+      <div class="card col">
+        <h2>Next</h2>
+        <div class="row"><button class="btn" id="x-nextplate">Count another plate on this scan</button><button class="btn" id="x-newscan">New plate with another scan</button></div>
+        <div id="x-confirm" class="row" hidden><span class="msg warn" id="x-confirm-t"></span><button class="btn small primary" id="x-confirm-yes">Yes, start</button><button class="btn small" id="x-confirm-no">Cancel</button></div>
+        <p class="hint" style="margin:0">Your plate information and colony types carry over. This plate stays in the list on the Setup screen.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- METHOD -->
+  <section class="view pad" id="v-method" hidden>
+    <article class="help">/*METHOD*/</article>
+  </section>
+
+  <!-- HELP -->
+  <section class="view pad" id="v-help" hidden>
+    <article class="help">/*HELP*/</article>
+  </section>
+
+  <!-- LOAD -->
+  <section class="view pad" id="v-load" hidden>
+    <p class="lead">Bacterial load per fly, estimated by maximum likelihood from every drop of each fly: the plate being counted and any other plates you add. The estimator is the lab’s loadEstimate(), rewritten for the browser and checked against the R version.</p>
+    <div class="cards">
+      <div class="card col">
+        <h2>Plates</h2>
+        <label class="lbl">Plates on this device</label>
+        <div class="col" id="l-plates" style="gap:6px"></div>
+        <div class="filelist" id="l-files"></div>
+        <label class="lbl">COUNTS files</label>
+        <div class="row"><span class="btn filebtn">Add COUNTS files…<input type="file" id="l-add" multiple accept=".csv,.txt,.tsv,text/csv,text/plain"></span></div>
+        <p class="hint" style="margin:0">Each COUNTS file brings its plate name, volumes and dilutions, so plates diluted per column, per row or as a whole can be mixed. Give every plate its own name.</p>
+      </div>
+      <div class="card col">
+        <h2>Layout</h2>
+        <div class="row"><span class="btn filebtn" id="l-layout-btn">Choose layout file…<input type="file" id="l-layout" accept=".csv,.txt,.tsv,text/csv,text/plain"></span></div>
+        <div id="l-layout-info"></div>
+        <details>
+          <summary class="hint" style="cursor:pointer">What the layout file looks like</summary>
+          <p class="hint">One row per fly, with an <b>ID</b> and where the fly sits. <b>ROW</b> puts the fly on every well of that row (dilution series across the columns), <b>COL</b> on every well of that column, <b>WELL</b> on one well. Every other column is copied into the result.</p>
+          <pre class="code">ROW;ID;Sex;Line;Age_at_infection
+A;F001;Female;CantonS;10
+B;F002;Male;CantonS;10</pre>
+          <p class="hint">Add a <b>Plate</b> column when different plates hold different flies. Without it, the same flies sit in the same wells on every plate.</p>
+          <pre class="code">Plate;ROW;ID;Sex
+plate01;A;F001;Female
+plate02;A;F009;Female</pre>
+        </details>
+      </div>
+      <div class="card col">
+        <h2>Estimation</h2>
+        <div class="row"><label class="lbl" for="l-type" style="min-width:8em">Colony type</label><select id="l-type"></select></div>
+        <label class="lbl">Drops with more colonies than can be read</label>
+        <div class="radios" id="l-mode">
+          <label><input type="radio" name="l-mode" value="censor"><span>Keep them as counts known to exceed the ceiling (default)</span></label>
+          <label><input type="radio" name="l-mode" value="ignore"><span>Leave them out, and correct the rest for the ceiling</span></label>
+          <label><input type="radio" name="l-mode" value="none"><span>No ceiling: use every finite count as it stands</span></label>
+        </div>
+        <div class="row" id="l-max-row"><label class="lbl" for="l-max" style="min-width:8em">Ceiling</label><input type="number" id="l-max" min="1" step="1"><span class="hint" style="margin:0">highest count still read reliably</span></div>
+        <div class="row"><label class="lbl" for="l-homog" style="min-width:8em">Homogenate</label><input type="number" id="l-homog" min="1" step="any"><span class="hint" style="margin:0">µL per fly</span></div>
+        <div class="row"><label class="lbl" style="min-width:8em">Log base</label><div class="seg" id="l-base"><button data-b="10">log10</button><button data-b="2">log2</button></div></div>
+        <div class="row" id="l-dup-row" hidden><label class="lbl" style="min-width:8em">Dilution twice</label><div class="seg" id="l-dup"><button data-d="keep">Use both</button><button data-d="first">First copy only</button></div></div>
+      </div>
+    </div>
+    <div class="col" style="gap:16px; max-width:1200px; margin-top:16px">
+      <div class="card col checks" id="l-checks"><h2>Checks</h2><div id="l-flags" class="col" style="gap:6px"></div><div id="l-chk-tables" class="col"></div></div>
+      <div class="card col" id="l-out" hidden>
+        <h2>Per-fly loads</h2>
+        <div id="l-sum" class="msg"></div>
+        <div class="row"><button class="btn primary" id="l-save">Save per-fly table</button><button class="btn" id="l-save-set">Save settings and checks</button><span id="l-msg" class="msg"></span></div>
+        <div class="dt tall" id="l-table"></div>
+        <p class="hint" style="margin:0">The key results come first here; the saved table keeps the column order of the R app. load is per µL of homogenate and CFU_per_fly multiplies it by the homogenate volume. LOD_per_fly is one colony over all the volume plated for that fly.</p>
+      </div>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast" hidden></div>
+
+<script>/*DETECT*/</script>
+<script>/*LOADEST*/</script>
+<script>
+"use strict";
+const APP_VERSION = "1.0";
+const SAMPLE_JPG_B64 = "/*SAMPLE*/";
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+$("#app-ver").textContent = "v" + APP_VERSION;
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const NAMED = { yellow: "#f5c518", red: "#ef4444", green: "#22c55e", blue: "#3b82f6", white: "#ffffff", orange: "#f97316", magenta: "#d946ef", cyan: "#06b6d4", pink: "#ec4899", black: "#000000" };
+
+// ---------- state ----------
+function defaults() {
+  return {
+    v: 1,
+    fields: [{ type: "str", name: "Date", value: "" }, { type: "int", name: "Replicate", value: "1" }, { type: "str", name: "Plate name", value: "" }],
+    types: [{ name: "Prett", color: "#f5c518", key: "e" }],
+    volume: 5, dilMode: "plate", dil: { plate: 25, row: [], col: [] }, rows: 8, cols: 12,
+    image: null, grid: null, cal: null, det: { sens: 0, size: 1 },
+    wells: {}, cur: 0, active: 0, tapMode: "remove", view: "setup", fileName: "",
+    sid: null, imgKey: null, adj: { b: 0, c: 0, s: 0 }, bg: "dark",
+  };
+}
+let S = defaults();
+// load-tab settings and files are shared by all plates
+let LOADST = { files: [], layout: null, picked: {}, type: "", mode: "censor", maxCFU: 30, homog: 250, logbase: 10, dupAction: "keep", defaultsV: 2 };
+Object.defineProperty(S, "load", { get: () => LOADST, enumerable: false, configurable: true });
+function setS(st) { S = st; Object.defineProperty(S, "load", { get: () => LOADST, enumerable: false, configurable: true }); }
+let img = null, imgBlob = null, imgURL = null;
+let undoStack = [], redoStack = [];
+
+function tmplLoad() {
+  try {
+    const t = JSON.parse(localStorage.getItem("cfu.template") || "null");
+    if (t) for (const k of ["fields", "types", "volume", "dilMode", "dil", "rows", "cols"]) if (t[k] != null) S[k] = t[k];
+  } catch (e) {}
+}
+function tmplSave() {
+  try { localStorage.setItem("cfu.template", JSON.stringify({ fields: S.fields, types: S.types, volume: S.volume, dilMode: S.dilMode, dil: S.dil, rows: S.rows, cols: S.cols })); } catch (e) {}
+}
+
+// ---------- IndexedDB session ----------
+const DB = {
+  db: null,
+  async open() {
+    if (this.db) return this.db;
+    this.db = await new Promise((res, rej) => {
+      const r = indexedDB.open("cfu-drop-counter", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("kv");
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    return this.db;
+  },
+  async get(k) { try { const db = await this.open(); return await new Promise((res, rej) => { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); } catch (e) { return undefined; } },
+  async del(k) { try { const db = await this.open(); await new Promise((res, rej) => { const t = db.transaction("kv", "readwrite"); t.objectStore("kv").delete(k); t.oncomplete = res; t.onerror = () => rej(t.error); }); return true; } catch (e) { return false; } },
+  async put(k, v) { try { const db = await this.open(); await new Promise((res, rej) => { const t = db.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); }); return true; } catch (e) { return false; } },
+};
+// ---------- plates on this device ----------
+let PLATES = []; // [{id, name, scan, imgKey, created, updated, checked, total, backup, csv}]
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+function plateMeta(id) { return PLATES.find((p) => p.id === id); }
+let saveTimer = null, writing = false, again = false;
+// write straight away; changes made while a write is running are written right after it
+function save() {
+  $("#st-save").textContent = "Saving…";
+  if (writing) { again = true; return; }
+  writing = true;
+  Promise.resolve().then(async () => { try { do { again = false; await saveNow(); } while (again); } finally { writing = false; } });
+}
+// write at once when the app is hidden or closed, so the last tap is never lost
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveNow(); });
+window.addEventListener("pagehide", () => saveNow());
+async function saveNow() {
+  clearTimeout(saveTimer);
+  let ok = true;
+  if (S.sid) {
+    let seen = 0; for (let i = 0; i < nWells(); i++) if (S.wells[wellName(i)]?.seen) seen++;
+    const m = plateMeta(S.sid);
+    if (m) Object.assign(m, { name: plateNameOf(S), rep: repOf(S), scan: S.image ? S.image.name : "", imgKey: S.imgKey, updated: Date.now(), checked: seen, total: nWells(), counting: !!S.grid });
+    ok = (await DB.put("st:" + S.sid, JSON.stringify(S))) && (await DB.put("hist:" + S.sid, JSON.stringify({ u: undoStack, r: redoStack }))) && (await DB.put("plates", JSON.stringify(PLATES))) && (await DB.put("current", S.sid));
+  }
+  ok = (await DB.put("load", JSON.stringify(LOADST))) && ok;
+  $("#st-save").textContent = ok ? (S.sid ? "Saved on this device" : "") : "Not saved: browser storage unavailable";
+  if (S.view === "setup") renderPlates();
+}
+function freshFromTemplate() {
+  const keep = { fields: S.fields, types: S.types, volume: S.volume, dilMode: S.dilMode, dil: S.dil, rows: S.rows, cols: S.cols, det: S.det, adj: S.adj, maskK0: S.grid ? S.grid.maskK : S.maskK0 };
+  const st = Object.assign(defaults(), JSON.parse(JSON.stringify(keep)));
+  return st;
+}
+// a new plate entry for the current state S, with its scan blob
+async function registerPlate(blob) {
+  S.sid = newId();
+  if (blob) { S.imgKey = newId(); await DB.put("img:" + S.imgKey, blob); }
+  PLATES.unshift({ id: S.sid, name: plateNameOf(S), scan: S.image ? S.image.name : "", imgKey: S.imgKey, created: Date.now(), updated: Date.now(), checked: 0, total: nWells(), backup: null, csv: null });
+  await saveNow();
+}
+async function openPlate(id) {
+  tuneSample = null;
+  if (S.sid === id) { show(S.grid ? "count" : "setup"); return; }
+  await saveNow();
+  const raw = await DB.get("st:" + id), m = plateMeta(id);
+  if (!raw || !m) { toast("This plate could not be read from storage."); return; }
+  const st = Object.assign(defaults(), JSON.parse(raw)); st.sid = id;
+  const blob = st.imgKey ? await DB.get("img:" + st.imgKey) : null;
+  setS(st); await loadHistory(id); img = null; ov = null;
+  if (blob && st.image) await loadBlob(blob, st.image.name, false);
+  else { $("#thumb").hidden = true; $("#scan-info").textContent = "PNG or JPEG. TIFF opens in Safari only."; }
+  await DB.put("current", id);
+  show(S.grid && img ? S.view === "setup" ? "count" : S.view : "setup");
+  toast(`Opened ${m.name}`);
+}
+async function deletePlate(id) {
+  const m = plateMeta(id); if (!m) return;
+  PLATES = PLATES.filter((p) => p.id !== id);
+  await DB.del("st:" + id); await DB.del("hist:" + id);
+  if (m.imgKey && !PLATES.some((p) => p.imgKey === m.imgKey)) await DB.del("img:" + m.imgKey);
+  delete LOADST.picked[id];
+  await DB.put("plates", JSON.stringify(PLATES));
+  if (S.sid === id) { setS(freshFromTemplate()); img = null; ov = null; undoStack = []; redoStack = []; $("#thumb").hidden = true; $("#scan-info").textContent = "PNG or JPEG. TIFF opens in Safari only."; await DB.del("current"); show("setup"); }
+  await saveNow(); renderPlates();
+}
+function ago(t) {
+  if (!t) return "never";
+  const s = (Date.now() - t) / 1000;
+  if (s < 60) return "just now"; if (s < 3600) return Math.round(s / 60) + " min ago"; if (s < 86400) return Math.round(s / 3600) + " h ago";
+  return new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+let confirmDel = null;
+function renderPlates() {
+  const el = $("#plate-list"); if (!el) return;
+  if (!PLATES.length) { el.innerHTML = `<p class="hint" style="margin:0">No plates yet. Choose a scan below to start one.</p>`; }
+  else el.innerHTML = PLATES.map((p) => {
+    const cur = p.id === S.sid;
+    const status = `${p.checked}/${p.total} drops checked · edited ${ago(p.updated)}`;
+    const files = `${p.csv ? "CSV saved " + ago(p.csv) : "CSV not saved"} · ${p.backup ? "backup " + ago(p.backup) : '<span class="warn">no backup file</span>'}`;
+    const acts = confirmDel === p.id
+      ? `<span class="msg warn" style="font-size:13px">Delete for good?</span><button class="btn small primary" data-pdel-yes="${p.id}">Delete</button><button class="btn small" data-pdel-no="1">Keep</button>`
+      : `${cur ? '<span class="pill seen">Open</span>' : `<button class="btn small" data-popen="${p.id}">Open</button>`}<button class="x" data-pdel="${p.id}" aria-label="Delete ${esc(p.name)}">×</button>`;
+    return `<div class="fileitem${cur ? " current" : ""}"><div style="min-width:0"><b>${listName(p)}</b><small>${esc(p.scan)} · ${status}</small><small>${files}</small></div><div class="acts">${acts}</div></div>`;
+  }).join("");
+  renderStorage();
+}
+$("#plate-list").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.popen) openPlate(b.dataset.popen);
+  else if (b.dataset.pdel) { confirmDel = b.dataset.pdel; renderPlates(); }
+  else if (b.dataset.pdelYes) { confirmDel = null; deletePlate(b.dataset.pdelYes); }
+  else if (b.dataset.pdelNo) { confirmDel = null; renderPlates(); }
+});
+$("#new-plate").onclick = async () => {
+  await saveNow();
+  setS(freshFromTemplate()); img = null; ov = null; undoStack = []; redoStack = [];
+  $("#thumb").hidden = true; $("#scan-info").textContent = "PNG or JPEG. TIFF opens in Safari only.";
+  await DB.del("current"); show("setup"); toast("Choose the scan for the new plate");
+};
+let storageState = { persisted: null, usage: null, standalone: false };
+async function checkStorage(ask) {
+  try {
+    if (navigator.storage && navigator.storage.persisted) {
+      storageState.persisted = await navigator.storage.persisted();
+      if (!storageState.persisted && ask && navigator.storage.persist) storageState.persisted = await navigator.storage.persist();
+    }
+    if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); storageState.usage = e.usage; }
+  } catch (e) {}
+  renderStorage();
+}
+function renderStorage() {
+  const el = $("#storage-info"); if (!el) return;
+  const mb = storageState.usage != null ? ` · ${Math.round(storageState.usage / 1048576)} MB used` : "";
+  const standalone = (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+  const embedded = window.top !== window;
+  const apple = /iPad|iPhone|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+  let t = storageState.persisted ? "Storage is kept permanently on this device" : "Storage may be cleared by the browser if it runs short of space";
+  if (apple && !standalone && !embedded) t += ". On iPad, open the app from its Home Screen icon (Share → Add to Home Screen): Safari can clear a website's data after 7 days without a visit, Home Screen apps are exempt";
+  el.textContent = t + mb + ". Save a progress file now and then as a backup outside this device.";
+}
+
+// ---------- helpers ----------
+const nWells = () => S.rows * S.cols;
+function repOf(st) { const f = (st.fields || []).find((f) => /^replicate$/i.test(String(f.name).trim())); return f ? String(f.value).trim() : ""; }
+const listName = (m) => esc(m.name) + (m.rep ? ` <span style="font-weight:400;color:var(--ink-3)">· replicate ${esc(m.rep)}</span>` : "");
+function plateNameOf(st) {
+  const f = (st.fields || []).find((f) => /^plate( ?name)?$/i.test(String(f.name).trim()));
+  return (f && String(f.value).trim()) || (st.image ? st.image.name.replace(/\.[^.]+$/, "") : "New plate");
+}
+const wellName = (i) => LETTERS[Math.floor(i / S.cols)] + ((i % S.cols) + 1);
+const W = (i) => (S.wells[wellName(i)] ||= { m: [], empty: false, ign: false, tm: [], seen: false, edited: false, auto: false });
+function toast(t, ms = 2600) { const e = $("#toast"); e.textContent = t; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (e.hidden = true), ms); }
+function hexColor(c) { if (!c) return "#ffffff"; c = String(c).trim().toLowerCase(); if (NAMED[c]) return NAMED[c]; return /^#[0-9a-f]{6}$/.test(c) ? c : "#ffffff"; }
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+// grid geometry: bilinear between corners A1, A(last), H1, H(last)
+function wellCenter(i) {
+  const c = S.grid.c, r = Math.floor(i / S.cols), k = i % S.cols;
+  const u = S.cols > 1 ? k / (S.cols - 1) : 0, v = S.rows > 1 ? r / (S.rows - 1) : 0;
+  const a = (1 - u) * (1 - v), b = u * (1 - v), d = (1 - u) * v, e = u * v;
+  return [a * c[0][0] + b * c[1][0] + d * c[2][0] + e * c[3][0], a * c[0][1] + b * c[1][1] + d * c[2][1] + e * c[3][1]];
+}
+function pitch() {
+  const c = S.grid.c, h = (Math.hypot(c[1][0] - c[0][0], c[1][1] - c[0][1]) + Math.hypot(c[3][0] - c[2][0], c[3][1] - c[2][1])) / 2 / Math.max(1, S.cols - 1);
+  const v = (Math.hypot(c[2][0] - c[0][0], c[2][1] - c[0][1]) + Math.hypot(c[3][0] - c[1][0], c[3][1] - c[1][1])) / 2 / Math.max(1, S.rows - 1);
+  if (S.cols < 2) return v; if (S.rows < 2) return h; return (h + v) / 2;
+}
+function dilutionFor(i) {
+  const r = Math.floor(i / S.cols), k = i % S.cols;
+  const v = S.dilMode === "row" ? S.dil.row[r] : S.dilMode === "col" ? S.dil.col[k] : S.dil.plate;
+  // per row/column: never typed = the plate value shown in the box; emptied = not spotted (no dilution)
+  if (S.dilMode !== "plate" && v === undefined) return parseFloat(S.dil.plate);
+  const n = parseFloat(v); return isFinite(n) ? n : S.dilMode === "plate" ? NaN : NaN;
+}
+
+// ---------- views ----------
+function show(v) {
+  if ((v === "grid" || v === "tune" || v === "count" || v === "export") && !img) v = "setup";
+  if ((v === "tune" || v === "count" || v === "export") && !S.grid) v = "grid";
+  S.view = v;
+  if (v === "grid") ensureGrid(); // before the step buttons are refreshed, so Tune and Count are enabled
+  for (const s of $$(".view")) s.hidden = s.id !== "v-" + v;
+  for (const b of $$(".steps button")) b.setAttribute("aria-current", b.dataset.view === v ? "page" : "false");
+  updateSteps();
+  if (v === "setup") renderSetup();
+  if (v === "grid") { ensureGrid(); requestAnimationFrame(() => { sizeCanvas($("#g-stage"), $("#g-canvas")); drawGrid(); }); renderGridSide(); }
+  if (v === "count") { requestAnimationFrame(() => { sizeCanvas($("#c-stage"), $("#c-canvas")); renderCount(); }); }
+  if (v === "tune") renderTune();
+  if (v === "export") renderExport();
+  updateHistButtons();
+  if (v === "load") { renderLoad(); refreshPlateStates().then(() => { if (S.view === "load") renderLoad(); }); }
+  if (v === "setup") renderPlates();
+  save();
+}
+function updateSteps() {
+  const has = !!img;
+  for (const b of $$(".steps button")) {
+    const v = b.dataset.view;
+    b.disabled = v !== "load" && v !== "help" && v !== "method" && ((v !== "setup" && !has) || ((v === "tune" || v === "count" || v === "export") && !S.grid));
+  }
+  $("#to-grid").disabled = !has;
+  $("#st-file").textContent = S.image ? `${S.image.name} · ${S.image.w}×${S.image.h}` : "No scan loaded";
+}
+$$(".steps button").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
+
+// ---------- setup ----------
+function renderSetup() {
+  const f = $("#fields");
+  f.innerHTML = `<div class="tr"><span class="th">Type</span><span class="th">Name</span><span class="th">Value</span><span></span></div>` +
+    S.fields.map((x, i) => `<div class="tr">
+      <select data-f="${i}" data-k="type" aria-label="Field type">${[["str", "Text"], ["int", "Integer"], ["float", "Decimal"], ["boolean", "Yes / no"]].map(([v, l]) => `<option value="${v}"${x.type === v ? " selected" : ""}>${l}</option>`).join("")}</select>
+      <input type="text" data-f="${i}" data-k="name" value="${esc(x.name)}" aria-label="Field name">
+      ${x.type === "boolean" ? `<select data-f="${i}" data-k="value" aria-label="Value"><option${x.value === "true" ? " selected" : ""}>true</option><option${x.value === "false" ? " selected" : ""}>false</option></select>`
+        : `<input type="${x.type === "str" ? "text" : "number"}" ${x.type === "int" ? 'step="1"' : 'step="any"'} data-f="${i}" data-k="value" value="${esc(x.value)}" aria-label="${esc(x.name)} value">`}
+      <button class="x" data-delf="${i}" aria-label="Remove field">×</button></div>`).join("");
+  const t = $("#types");
+  t.innerHTML = `<div class="tr"><span class="th">Colour</span><span class="th">Name</span><span class="th">Key</span><span></span></div>` +
+    S.types.map((x, i) => `<div class="tr">
+      <input type="color" data-t="${i}" data-k="color" value="${hexColor(x.color)}" aria-label="Colour">
+      <input type="text" data-t="${i}" data-k="name" value="${esc(x.name)}" aria-label="Type name">
+      <input type="text" maxlength="1" data-t="${i}" data-k="key" value="${esc(x.key || "")}" aria-label="Shortcut key">
+      <button class="x" data-delt="${i}" aria-label="Remove type"${S.types.length < 2 ? " disabled" : ""}>×</button></div>`).join("");
+  $("#vol").value = S.volume;
+  $("#adv-sum").textContent = `${S.volume} µL · ${S.dilMode === "plate" ? "dilution " + S.dil.plate : S.dilMode === "row" ? "dilution per row" : "dilution per column"}`;
+  $("#nrows").value = S.rows; $("#ncols").value = S.cols;
+  // the plate format is locked once the plate has counts: they only make sense in that format
+  const locked = plateHasCounts();
+  $("#nrows").disabled = locked; $("#ncols").disabled = locked; $("#fmt-lock").hidden = !locked;
+  for (const b of $$("#dilmode button")) b.setAttribute("aria-pressed", b.dataset.m === S.dilMode);
+  const di = $("#dil-inputs");
+  if (S.dilMode === "plate") di.innerHTML = `<div class="row"><label class="lbl" for="dil-p" style="min-width:9em">Dilution factor</label><input type="number" step="any" id="dil-p" value="${esc(S.dil.plate)}"></div>`;
+  else {
+    const n = S.dilMode === "row" ? S.rows : S.cols, arr = S.dil[S.dilMode];
+    di.innerHTML = `<div class="dil-grid">${Array.from({ length: n }, (_, i) => `<label>${S.dilMode === "row" ? "Row " + LETTERS[i] : "Col " + (i + 1)}<input type="number" step="any" data-dil="${i}" placeholder="none" value="${esc(arr[i] ?? S.dil.plate)}"></label>`).join("")}</div><p class="hint">Factors: 1 = undiluted, 10 = 1/10. Leave a box empty for a ${S.dilMode === "row" ? "row" : "column"} that was not spotted: its wells are left out of the load estimate.</p>`;
+  }
+  updateSteps();
+}
+$("#v-setup").addEventListener("input", (e) => {
+  const el = e.target;
+  if (el.dataset.f != null) { S.fields[+el.dataset.f][el.dataset.k] = el.value; if (el.dataset.k === "type") { renderSetup(); } }
+  else if (el.dataset.t != null) { S.types[+el.dataset.t][el.dataset.k] = el.value; }
+  else if (el.id === "vol") S.volume = parseFloat(el.value) || 0;
+  else if (el.id === "dil-p") S.dil.plate = el.value;
+  else if (el.dataset.dil != null) S.dil[S.dilMode][+el.dataset.dil] = el.value;
+  else if (el.id === "nrows" || el.id === "ncols") {
+    if (plateHasCounts()) { renderSetup(); return; }
+    const r = Math.max(1, Math.min(26, parseInt($("#nrows").value) || 8)), c = Math.max(1, Math.min(48, parseInt($("#ncols").value) || 12));
+    if (r !== S.rows || c !== S.cols) { S.rows = r; S.cols = c; S.wells = {}; invalidateCal(); S.cur = 0; if (S.grid) S.grid = null; }
+  } else return;
+  tmplSave(); save();
+  if (el.id === "vol" || el.id === "dil-p") $("#adv-sum").textContent = `${S.volume} µL · ${S.dilMode === "plate" ? "dilution " + S.dil.plate : S.dilMode === "row" ? "dilution per row" : "dilution per column"}`;
+});
+$("#v-setup").addEventListener("change", (e) => { if (e.target.dataset.k === "type") renderSetup(); if (e.target.id === "nrows" || e.target.id === "ncols") renderSetup(); });
+$("#v-setup").addEventListener("click", (e) => {
+  const el = e.target.closest("button"); if (!el) return;
+  if (el.dataset.delf != null) { S.fields.splice(+el.dataset.delf, 1); renderSetup(); tmplSave(); save(); }
+  if (el.dataset.delt != null) { removeType(+el.dataset.delt); renderSetup(); tmplSave(); save(); }
+  if (el.parentElement.id === "dilmode") { S.dilMode = el.dataset.m; renderSetup(); tmplSave(); save(); }
+});
+$("#add-field").onclick = () => { S.fields.push({ type: "str", name: "Field " + (S.fields.length + 1), value: "" }); renderSetup(); tmplSave(); save(); };
+$("#add-type").onclick = () => { S.types.push({ name: "Type " + (S.types.length + 1), color: "#3b82f6", key: "" }); renderSetup(); tmplSave(); save(); };
+// any mark, flag or checked drop counts as a count
+function plateHasCounts() { return Object.values(S.wells).some((w) => w.m.length || w.empty || w.ign || (w.tm || []).some(Boolean) || w.seen); }
+$("#fmt-clear").onclick = () => { $("#fmt-confirm").hidden = false; };
+$("#fmt-no").onclick = () => { $("#fmt-confirm").hidden = true; };
+$("#fmt-yes").onclick = () => {
+  const all = Object.keys(S.wells).map((k) => { const r = LETTERS.indexOf(k[0]), c = parseInt(k.slice(1), 10) - 1; return r * S.cols + c; }).filter((i) => i >= 0 && i < nWells());
+  if (all.length) pushUndo(snapshot(all)); // one step: Undo on the Count screen brings them back
+  S.wells = {}; S.cur = 0; $("#fmt-confirm").hidden = true;
+  save(); renderSetup(); toast("All counts of this plate cleared. The plate format can be changed now.", 3500);
+};
+function removeType(t) {
+  if (S.types.length < 2) return;
+  S.types.splice(t, 1);
+  for (const w of Object.values(S.wells)) { w.m = w.m.filter((m) => m[2] !== t).map((m) => (m[2] > t ? [m[0], m[1], m[2] - 1] : m)); w.tm.splice(t, 1); }
+  if (S.active >= S.types.length) S.active = 0;
+}
+$("#to-grid").onclick = () => show("grid");
+
+// ---------- loading a scan ----------
+async function loadBlob(blob, name, fresh) {
+  const url = URL.createObjectURL(blob);
+  const el = new Image();
+  el.decoding = "async";
+  try {
+    await new Promise((res, rej) => { el.onload = res; el.onerror = rej; el.src = url; });
+  } catch (e) {
+    URL.revokeObjectURL(url);
+    const tif = /\.tiff?$/i.test(name);
+    $("#scan-info").innerHTML = `<span class="msg err">This browser could not open “${esc(name)}”.${tif ? " TIFF files open in Safari only; on other browsers save the scan as PNG or JPEG." : " Use a PNG or JPEG file."}</span>`;
+    return false;
+  }
+  if (imgURL) URL.revokeObjectURL(imgURL);
+  img = el; imgBlob = blob; imgURL = url;
+  if (fresh) {
+    // a scan for a plate that already has work starts a new plate; the old one stays in the list
+    const hasWork = S.sid && (S.grid || Object.values(S.wells).some((w) => w.m.length || w.seen));
+    if (hasWork) { await saveNow(); setS(freshFromTemplate()); }
+    const oldKey = S.sid && !hasWork ? S.imgKey : null;
+    S.image = { name, w: el.naturalWidth, h: el.naturalHeight };
+    S.grid = null; invalidateCal(); S.wells = {}; S.cur = 0; undoStack = []; redoStack = [];
+    if (!S.sid) await registerPlate(blob);
+    else { S.imgKey = newId(); await DB.put("img:" + S.imgKey, blob); if (oldKey && !PLATES.some((p) => p.id !== S.sid && p.imgKey === oldKey)) await DB.del("img:" + oldKey); }
+    if (hasWork) toast("New plate started. The previous plate is kept in the list.", 3500);
+    checkStorage(true);
+  }
+  buildOverview();
+  if (fresh) S.bg = guessBg();
+  $("#thumb").src = url; $("#thumb").hidden = false;
+  $("#scan-info").textContent = `${name} · ${el.naturalWidth} × ${el.naturalHeight} px`;
+  updateSteps();
+  return true;
+}
+$("#file").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  if (await loadBlob(f, f.name, true)) {
+    if (pendingProgress) {
+      const m = progressMatches(pendingProgress);
+      if (m.ok) return applyProgress(pendingProgress);
+      progInfo(`This scan (${S.image.w} × ${S.image.h} px) is not the one the progress file was made on: <b>${esc(pendingProgress.image.name)}</b>, ${pendingProgress.image.w} × ${pendingProgress.image.h} px. Choose that scan to reopen the plate.`, "err");
+    }
+    save(); toast("Scan loaded");
+  }
+  e.target.value = "";
+});
+$("#btn-sample").onclick = async () => {
+  const bin = atob(SAMPLE_JPG_B64), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  if (await loadBlob(new Blob([u8], { type: "image/jpeg" }), "example-plate.jpg", true)) { if (S.rows === 8 && S.cols === 12) S.grid = { c: [[216, 177], [2260, 167], [218, 1475], [2263, 1465]], maskK: 0.45 }; save(); toast("Example scan loaded: a plate scanned by transmitted light, reduced"); }
+};
+
+// overview: reduced copy of the scan for display + snapping
+let ov = null; // {canvas, s, gray, w, h}
+function buildOverview() {
+  const s = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight));
+  const cw = Math.round(img.naturalWidth * s), ch = Math.round(img.naturalHeight * s);
+  const cv = document.createElement("canvas"); cv.width = cw; cv.height = ch;
+  const cx = cv.getContext("2d", { willReadFrequently: true });
+  cx.drawImage(img, 0, 0, cw, ch);
+  let gray = null;
+  try {
+    const d = cx.getImageData(0, 0, cw, ch).data; gray = new Float32Array(cw * ch);
+    for (let i = 0, j = 0; i < gray.length; i++, j += 4) gray[i] = 0.4 * d[j] + 0.45 * d[j + 1] + 0.15 * d[j + 2];
+  } catch (e) {}
+  ov = { canvas: cv, s, gray, w: cw, h: ch };
+}
+// Light agar with dark colonies (transmitted light) or dark agar with pale colonies (reflected light):
+// judged from the middle of the scan, where the plate is.
+function guessBg() {
+  if (!ov || !ov.gray) return "dark";
+  const v = [];
+  for (let y = Math.floor(ov.h * 0.2); y < ov.h * 0.8; y += 4) for (let x = Math.floor(ov.w * 0.2); x < ov.w * 0.8; x += 4) v.push(ov.gray[y * ov.w + x]);
+  v.sort((a, b) => a - b);
+  return v[v.length >> 1] > 128 ? "light" : "dark";
+}
+const isLight = () => S.bg === "light";
+
+// ---------- grid ----------
+function ensureGrid() {
+  if (S.grid || !img) return;
+  const iw = img.naturalWidth, ih = img.naturalHeight;
+  const gw = iw * 0.8, p = gw / Math.max(1, S.cols - 1), gh = p * Math.max(0, S.rows - 1);
+  const x0 = iw * 0.1, y0 = Math.max(p * 0.6, Math.min(ih - gh - p * 0.6, iw * 0.1));
+  S.grid = { c: [[x0, y0], [x0 + gw, y0], [x0, y0 + gh], [x0 + gw, y0 + gh]], maskK: S.maskK0 || (isLight() ? 0.45 : 0.46) }; // counting area carried from the previous plate
+}
+function sizeCanvas(stage, cv) {
+  const r = stage.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.style.width = r.width + "px"; cv.style.height = r.height + "px";
+  cv.width = Math.max(1, Math.round(r.width * dpr)); cv.height = Math.max(1, Math.round(r.height * dpr));
+  cv._dpr = dpr; cv._w = r.width; cv._h = r.height;
+}
+let gv = { s: 1, ox: 0, oy: 0, drag: -1, zoom: false, at: null };
+function drawGrid() {
+  const cv = $("#g-canvas"), ctx = cv.getContext("2d");
+  if (!img || !S.grid || !ov) return;
+  const dpr = cv._dpr || 1, w = cv._w, h = cv._h;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#0c0e0d"; ctx.fillRect(0, 0, w, h);
+  if (gv.drag < 0) {
+    let rx = 0, ry = 0, rw = img.naturalWidth, rh = img.naturalHeight;
+    if (gv.zoom) {
+      const p = pitch(), xs = S.grid.c.map((c) => c[0]), ys = S.grid.c.map((c) => c[1]);
+      rx = Math.min(...xs) - p; ry = Math.min(...ys) - p; rw = Math.max(...xs) + p - rx; rh = Math.max(...ys) + p - ry;
+    }
+    const s = Math.min((w - 24) / rw, (h - 24) / rh);
+    gv.s = s; gv.ox = (w - rw * s) / 2 - rx * s; gv.oy = (h - rh * s) / 2 - ry * s;
+  }
+  const s = gv.s;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(ov.canvas, gv.ox, gv.oy, img.naturalWidth * s, img.naturalHeight * s);
+  const P = (x, y) => [gv.ox + x * s, gv.oy + y * s];
+  const pr = pitch() * S.grid.maskK * s;
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < nWells(); i++) {
+    const [x, y] = P(...wellCenter(i));
+    ctx.strokeStyle = "rgba(255, 196, 77, .9)"; ctx.beginPath(); ctx.arc(x, y, pr, 0, Math.PI * 2); ctx.stroke();
+  }
+  // row/col labels
+  ctx.fillStyle = "rgba(255, 220, 150, .95)"; ctx.font = `600 ${Math.max(10, Math.min(14, pr * 0.6))}px "IBM Plex Mono", monospace`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  for (let k = 0; k < S.cols; k++) { const [x, y] = P(...wellCenter(k)); ctx.fillText(String(k + 1), x, y - pr - 9); }
+  for (let r = 0; r < S.rows; r++) { const [x, y] = P(...wellCenter(r * S.cols)); ctx.fillText(LETTERS[r], x - pr - 10, y); }
+  // handles
+  const names = cornerNames();
+  S.grid.c.forEach((c, i) => {
+    const [x, y] = P(c[0], c[1]);
+    ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(x, y, 20, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x + 7, y); ctx.moveTo(x, y - 7); ctx.lineTo(x, y + 7); ctx.stroke();
+    ctx.fillStyle = "#ffffff"; ctx.font = '600 12px "IBM Plex Mono", monospace';
+    ctx.fillText(names[i], x, y + (i < 2 ? -30 : 31));
+  });
+  // loupe while dragging a corner: magnified view above the finger
+  if (gv.drag >= 0 && gv.at) {
+    const c = S.grid.c[gv.drag], L = 78, mag = 4;
+    let lx = gv.at[0], ly = gv.at[1] - 120; if (ly < L + 6) ly = gv.at[1] + 120;
+    const srcR = L / (gv.s * mag);
+    ctx.save(); ctx.beginPath(); ctx.arc(lx, ly, L, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = "#000"; ctx.fillRect(lx - L, ly - L, 2 * L, 2 * L);
+    ctx.drawImage(img, c[0] - srcR, c[1] - srcR, 2 * srcR, 2 * srcR, lx - L, ly - L, 2 * L, 2 * L);
+    const k = L / srcR;
+    ctx.strokeStyle = "rgba(255, 196, 77, .95)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(lx, ly, pitch() * 0.5 * k, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(lx - 12, ly); ctx.lineTo(lx + 12, ly); ctx.moveTo(lx, ly - 12); ctx.lineTo(lx, ly + 12); ctx.stroke();
+    ctx.restore();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(lx, ly, L, 0, Math.PI * 2); ctx.stroke();
+  }
+}
+function cornerNames() { const L = LETTERS[S.rows - 1]; return ["A1", "A" + S.cols, L + "1", L + S.cols]; }
+function renderGridSide() {
+  $("#corner-names").textContent = cornerNames().join(", ");
+}
+(() => {
+  const cv = $("#g-canvas");
+  const pos = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  cv.addEventListener("pointerdown", (e) => {
+    if (!S.grid) return;
+    const [x, y] = pos(e); let best = -1, bd = 40;
+    S.grid.c.forEach((c, i) => { const d = Math.hypot(gv.ox + c[0] * gv.s - x, gv.oy + c[1] * gv.s - y); if (d < bd) { bd = d; best = i; } });
+    gv.drag = best; if (best >= 0) { cv.setPointerCapture(e.pointerId); const c = S.grid.c[best]; gv.grab = [gv.ox + c[0] * gv.s - x, gv.oy + c[1] * gv.s - y]; gv.at = [x, y]; drawGrid(); }
+  });
+  cv.addEventListener("pointermove", (e) => {
+    if (gv.drag < 0) return;
+    const [x, y] = pos(e); gv.at = [x, y];
+    const tx = x + gv.grab[0], ty = y + gv.grab[1];
+    S.grid.c[gv.drag] = [Math.max(0, Math.min(img.naturalWidth, (tx - gv.ox) / gv.s)), Math.max(0, Math.min(img.naturalHeight, (ty - gv.oy) / gv.s))];
+    drawGrid();
+  });
+  const end = () => { if (gv.drag >= 0) { gv.drag = -1; gv.at = null; invalidateCal(); $("#snap-msg").textContent = ""; drawGrid(); save(); } };
+  cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+})();
+$("#maskk").addEventListener("input", (e) => { S.grid.maskK = +e.target.value; tuneChanged(true); });
+$("#zoom").onclick = () => { gv.zoom = !gv.zoom; $("#zoom").textContent = gv.zoom ? "Show whole scan" : "Zoom to grid"; drawGrid(); };
+$("#grid-reset").onclick = () => { S.grid = null; ensureGrid(); invalidateCal(); drawGrid(); renderGridSide(); save(); };
+
+// Snap: find each well rim (a thin bright ring) near its expected place, then refit the four corners.
+function snapGrid() {
+  if (!ov || !ov.gray) return { ok: false, msg: "This browser does not allow reading the scan pixels." };
+  const light = isLight(), gw = ov.w, gh = ov.h, s = ov.s;
+  // light scans: the rims are thin dark lines, so they are widened by a blur and searched more finely
+  if (light && !ov.grayBlur) ov.grayBlur = CFUDetect.blur(ov.gray, gw, gh, Math.max(1, (pitch() * s) / 90));
+  const g = light ? ov.grayBlur : ov.gray;
+  const N = 96, ct = new Float32Array(N), st = new Float32Array(N), buf = new Float32Array(N);
+  for (let i = 0; i < N; i++) { ct[i] = Math.cos((i / N) * 2 * Math.PI); st[i] = Math.sin((i / N) * 2 * Math.PI); }
+  const ringMed = (x0, y0, R) => {
+    for (let q = 0; q < N; q++) { const xx = Math.round(x0 + R * ct[q]), yy = Math.round(y0 + R * st[q]); buf[q] = xx >= 0 && yy >= 0 && xx < gw && yy < gh ? g[yy * gw + xx] : 0; }
+    buf.sort(); return buf[N >> 1];
+  };
+  const score = isLight() ? (x, y, R) => -ringMed(x, y, R) : (x, y, R) => ringMed(x, y, R); // rims are dark lines on light scans
+  const center = (cs, i) => { const r = Math.floor(i / S.cols), k = i % S.cols, u = S.cols > 1 ? k / (S.cols - 1) : 0, v = S.rows > 1 ? r / (S.rows - 1) : 0; const wts = [(1 - u) * (1 - v), u * (1 - v), (1 - u) * v, u * v]; return { wts, x: wts.reduce((a, w, j) => a + w * cs[j][0], 0), y: wts.reduce((a, w, j) => a + w * cs[j][1], 0) }; };
+  const pitchOf = (cs) => { const saveC = S.grid.c; S.grid.c = cs.map((c) => [c[0] / s, c[1] / s]); const p = pitch() * s; S.grid.c = saveC; return p; };
+  let corners = S.grid.c.map((c) => [c[0] * s, c[1] * s]), resid = 0;
+  const solve = (M, v) => { M = M.map((r) => Array.from(r)); v = Array.from(v); for (let i = 0; i < 4; i++) { let p = i; for (let r = i + 1; r < 4; r++) if (Math.abs(M[r][i]) > Math.abs(M[p][i])) p = r; [M[i], M[p]] = [M[p], M[i]]; [v[i], v[p]] = [v[p], v[i]]; if (Math.abs(M[i][i]) < 1e-12) return null; for (let r = 0; r < 4; r++) if (r !== i) { const f = M[r][i] / M[i][i]; for (let c = i; c < 4; c++) M[r][c] -= f * M[i][c]; v[r] -= f * v[i]; } } return v.map((x, i) => x / M[i][i]); };
+  const fit = (use) => {
+    const A = Array.from({ length: 4 }, () => new Float64Array(4)), bx = new Float64Array(4), by = new Float64Array(4);
+    for (const o of use) for (let a = 0; a < 4; a++) { bx[a] += o.wts[a] * o.x; by[a] += o.wts[a] * o.y; for (let b = 0; b < 4; b++) A[a][b] += o.wts[a] * o.wts[b]; }
+    const X = solve(A, bx), Y = solve(A, by); if (!X || !Y) return null; return [0, 1, 2, 3].map((j) => [X[j], Y[j]]);
+  };
+  for (let it = 0; it < 3; it++) {
+    const p = pitchOf(corners);
+    const range = Math.max(2, Math.round(p * (it === 0 ? 0.16 : 0.06))), step = Math.max(1, Math.round(p / (light && it > 0 ? 150 : 40)));
+    // light scans show two dark rim lines per well; only the inner one (the well wall at the agar) is searched,
+    // since a circle between the two can otherwise touch both
+    const rs = []; for (let R = p * (light ? 0.43 : 0.46); R <= p * (light ? 0.49 : 0.55); R += Math.max(0.5, p / (light ? 200 : 80))) rs.push(R);
+    const obs = [];
+    for (let i = 0; i < nWells(); i++) {
+      const c = center(corners, i); let best = -1e9, bx = c.x, by = c.y;
+      for (let dy = -range; dy <= range; dy += step) for (let dx = -range; dx <= range; dx += step) for (const R of rs) {
+        const m = score(c.x + dx, c.y + dy, R);
+        if (m > best) { best = m; bx = c.x + dx; by = c.y + dy; }
+      }
+      obs.push({ wts: c.wts, x: bx, y: by });
+    }
+    if (S.rows < 2 || S.cols < 2) return { ok: false, msg: "Snap needs at least two rows and two columns." };
+    let cs = fit(obs); if (!cs) return { ok: false, msg: "Snap could not fit the grid." };
+    const res = obs.map((o, i) => { const c = center(cs, i); return Math.hypot(c.x - o.x, c.y - o.y); });
+    const lim = [...res].sort((a, b) => a - b)[Math.floor(res.length * 0.7)];
+    cs = fit(obs.filter((o, i) => res[i] <= lim)) || cs;
+    const res2 = obs.map((o, i) => { const c = center(cs, i); return Math.hypot(c.x - o.x, c.y - o.y); }).sort((a, b) => a - b);
+    resid = res2[res2.length >> 1] / p; corners = cs;
+  }
+  return { ok: true, corners: corners.map((c) => [c[0] / s, c[1] / s]), resid };
+}
+$("#snap").onclick = () => {
+  const before = S.grid.c.map((c) => c.slice());
+  $("#snap-msg").className = "msg"; $("#snap-msg").textContent = "Snapping…";
+  setTimeout(() => {
+    const r = snapGrid();
+    if (!r.ok) { $("#snap-msg").className = "msg err"; $("#snap-msg").textContent = r.msg; return; }
+    S.grid.c = r.corners; invalidateCal(); drawGrid(); save();
+    if (r.resid > 0.035) { $("#snap-msg").className = "msg warn"; $("#snap-msg").innerHTML = `The rims were hard to find. Check that every circle sits on its well. <button class="btn small" id="snap-undo">Undo snap</button>`; $("#snap-undo").onclick = () => { S.grid.c = before; drawGrid(); save(); $("#snap-msg").textContent = ""; }; }
+    else { $("#snap-msg").className = "msg ok"; $("#snap-msg").innerHTML = `Grid fitted to the wells. <button class="btn small ghost" id="snap-undo">Undo</button>`; $("#snap-undo").onclick = () => { S.grid.c = before; drawGrid(); save(); $("#snap-msg").textContent = ""; }; }
+  }, 30);
+};
+
+// ---------- crops + detection ----------
+const cropCv = document.createElement("canvas");
+const cropCtx = cropCv.getContext("2d", { willReadFrequently: true });
+// Drops are analysed at no more than about 300 px between drops: finer scans are reduced,
+// which keeps detection fast and loses nothing for colonies of this size. Light scans are
+// always brought to that scale, so their filters (edge sharpness, smudge size) behave the
+// same whatever the scan resolution.
+const cropScale = () => (isLight() ? 300 / pitch() : Math.min(1, 300 / pitch()));
+// One drop for the detection. On light scans the drop is flattened so colonies come out
+// bright on dark, as on reflective scans; `view` keeps the image before that, for display.
+function crop(i, half, keepView) {
+  const [cx, cy] = wellCenter(i), size = 2 * half, f = cropScale(), out = Math.max(8, Math.round(size * f)), k = out / size;
+  const x0 = Math.round(cx) - half, y0 = Math.round(cy) - half;
+  if (cropCv.width !== out) { cropCv.width = out; cropCv.height = out; }
+  cropCtx.fillStyle = isLight() ? "#fff" : "#000"; cropCtx.fillRect(0, 0, out, out);
+  cropCtx.imageSmoothingQuality = "high";
+  cropCtx.drawImage(img, x0, y0, size, size, 0, 0, out, out);
+  const data = cropCtx.getImageData(0, 0, out, out).data;
+  if (!isPlain(V())) adjustPixels(data, out, out, V());
+  const view = keepView ? new Uint8ClampedArray(data) : null;
+  if (isLight()) CFUDetect.flattenDark(data, out, out, pitch() * S.grid.maskK * k);
+  return { rgba: data, view, w: out, h: out, x0, y0, cx, cy, k };
+}
+// detection settings for this plate; light scans use a fixed colony size and drop smudges
+function detOpts(cal, sens, size) {
+  const o = { ...cal, r0: cal.r0 * size, a1: cal.a1 * size * size, sensitivity: sens };
+  if (isLight()) { o.dark = true; o.adaptive = false; }
+  return o;
+}
+function setProg(id, f) { const p = $(id); if (f == null) { p.hidden = true; return; } p.hidden = false; p.firstElementChild.style.width = (f * 100).toFixed(1) + "%"; }
+const tick = () => new Promise((r) => setTimeout(r, 0));
+// Plate calibration (threshold, colony size) from all drops. A settings change while it runs
+// invalidates it (calVer), so a stale calibration is never kept.
+let calVer = 0, calJob = null;
+function invalidateCal() { S.cal = null; calVer++; }
+async function computeCal(progId) {
+  const p = pitch(), half = Math.ceil(p * 0.5) + 2, drops = [];
+  for (let i = 0; i < nWells(); i++) { const c = crop(i, half); drops.push({ rgba: c.rgba, w: c.w, h: c.h, maskR: p * S.grid.maskK * c.k }); if (i % 12 === 0) { if (progId) setProg(progId, (i / nWells()) * 0.3); await tick(); } }
+  return { ...CFUDetect.calibrate(drops, p * cropScale()), f: cropScale(), bg: S.bg };
+}
+async function ensureCal(progId) {
+  if (S.cal && (S.cal.f !== cropScale() || (S.cal.bg || "dark") !== (S.bg || "dark"))) invalidateCal(); // made for another scale or scan type
+  while (!S.cal) {
+    const v = calVer;
+    if (!calJob || calJob.v !== v) calJob = { v, p: computeCal(progId) };
+    const r = await calJob.p;
+    if (v === calVer) S.cal = r;
+  }
+  return S.cal;
+}
+async function detectWells(list, progId, over) {
+  await ensureCal(progId);
+  const p = pitch(), half = Math.ceil(p * 0.5) + 2;
+  const sens = over ? over.sens : S.det.sens, size = over ? over.size : S.det.size;
+  const opts = detOpts(S.cal, sens, size);
+  for (let n = 0; n < list.length; n++) {
+    const i = list[n], c = crop(i, half);
+    const res = CFUDetect.detect({ rgba: c.rgba, w: c.w, h: c.h, maskR: p * S.grid.maskK * c.k }, opts);
+    const w = W(i);
+    w.m = res.points.map((q) => [+(c.x0 + q.x / c.k - c.cx).toFixed(1), +(c.y0 + q.y / c.k - c.cy).toFixed(1), 0]);
+    w.empty = false; w.auto = true; w.edited = false; w.seen = false;
+    if (n % 6 === 0) { setProg(progId, 0.3 + 0.7 * (n / list.length)); await tick(); }
+  }
+  setProg(progId, null);
+}
+function snapshot(list) { return { list, before: list.map((i) => JSON.stringify(W(i))) }; }
+// History: each step stores the JSON of the drops it changed, as they were before. Undo swaps that
+// snapshot with the drops' current state and moves it to the redo list; Redo does the reverse.
+// Kept per plate, with the plate, so it survives closing the app (last HIST_MAX steps).
+const HIST_MAX = 100;
+function pushUndo(u) { undoStack.push(u); if (undoStack.length > HIST_MAX) undoStack.shift(); redoStack = []; updateHistButtons(); }
+function swapHistory(from, to) {
+  const u = from.pop(); if (!u) return;
+  to.push(snapshot(u.list)); if (to.length > HIST_MAX) to.shift();
+  u.list.forEach((i, k) => { S.wells[wellName(i)] = JSON.parse(u.before[k]); });
+  if (u.list.length === 1) S.cur = u.list[0];
+  updateHistButtons(); renderCount(); save();
+}
+const undo = () => swapHistory(undoStack, redoStack);
+const redo = () => swapHistory(redoStack, undoStack);
+function updateHistButtons() {
+  const u = $("#c-undo"), r = $("#c-redo"); if (!u) return;
+  u.disabled = !undoStack.length; r.disabled = !redoStack.length;
+  u.title = undoStack.length ? `${undoStack.length} step(s) to undo` : "Nothing to undo";
+  r.title = redoStack.length ? `${redoStack.length} step(s) to redo` : "Nothing to redo";
+}
+async function loadHistory(id) {
+  undoStack = []; redoStack = [];
+  try { const h = await DB.get("hist:" + id); if (h) { const o = JSON.parse(h); undoStack = o.u || []; redoStack = o.r || []; } } catch (e) {}
+  updateHistButtons();
+}
+
+let busy = false;
+const allWells = () => Array.from({ length: nWells() }, (_, i) => i);
+const uncheckedWells = () => allWells().filter((i) => { const w = S.wells[wellName(i)]; return !w || !(w.seen || w.edited); });
+async function runDetection(list, label) {
+  if (busy || !list.length) return; busy = true;
+  const u = snapshot(list), hadAny = list.some((i) => { const w = S.wells[wellName(i)]; return w && (w.m.length || w.seen || w.edited || w.empty || w.ign); });
+  $("#detect-msg").className = "msg"; $("#detect-msg").textContent = "Detecting colonies…";
+  try {
+    await detectWells(list, "#t-prog");
+    if (hadAny) pushUndo(u);
+    const total = list.reduce((a, i) => a + W(i).m.length, 0);
+    $("#detect-msg").textContent = "";
+    S.cur = list[0]; show("count");
+    toast(`${label}: ${total} colonies on ${list.length} drop${list.length > 1 ? "s" : ""}. Check each drop and correct by tapping.`, 4200);
+  } catch (e) {
+    $("#detect-msg").className = "msg err"; $("#detect-msg").textContent = "Detection failed: " + e.message;
+  } finally { busy = false; setProg("#t-prog", null); }
+}
+// first run: every drop; later: only drops not yet checked or corrected
+$("#detect-all").onclick = () => (plateHasCounts() ? runDetection(uncheckedWells(), "Detected again") : runDetection(allWells(), "Found"));
+$("#t-all").onclick = () => { $("#t-all-confirm").hidden = false; };
+$("#t-all-no").onclick = () => { $("#t-all-confirm").hidden = true; };
+$("#t-all-yes").onclick = () => { $("#t-all-confirm").hidden = true; runDetection(allWells(), "Detected again on every drop"); };
+$("#manual-only").onclick = () => { show("count"); };
+$("#to-tune").onclick = () => { tuneSample = null; show("tune"); };
+
+// ---------- count view ----------
+let cv2 = { s: 1, half: 0 };
+let dropDet = { at: "", sens: 0, size: 1 };
+function renderCount() {
+  if (!S.grid) return;
+  const i = S.cur, w = W(i); const wasSeen = w.seen; w.seen = true;
+  drawDrop();
+  const name = wellName(i);
+  $("#c-name").textContent = name;
+  $("#c-pos").textContent = `${i + 1} / ${nWells()}`;
+  const pill = $("#c-pill");
+  const state = w.edited ? "edited" : wasSeen || !w.auto ? "seen" : "auto";
+  pill.className = "pill " + state; pill.textContent = w.edited ? "Corrected" : w.auto && !wasSeen ? "Detected" : "Checked";
+  // types
+  const counts = S.types.map((_, t) => w.m.filter((m) => m[2] === t).length);
+  $("#c-types").innerHTML = S.types.map((t, k) => `<div class="trow">
+      <button class="tsel" data-type="${k}" aria-pressed="${k === S.active}"><span class="sw" style="background:${hexColor(t.color)}"></span><span class="nm">${esc(t.name)}${t.key ? `<small>${esc(t.key)}</small>` : ""}</span><span class="ct">${w.ign ? "NA" : w.tm[k] ? "Inf" : counts[k]}</span></button>
+      <button class="tm" data-tm="${k}" aria-pressed="${!!w.tm[k]}" title="Too many to count: exported as Inf">Too<br>many</button></div>`).join("");
+  for (const b of $$("#tapmode button")) b.setAttribute("aria-pressed", b.dataset.m === S.tapMode);
+  $("#tapmode").parentElement.hidden = S.types.length < 2; if (S.types.length < 2) S.tapMode = "remove";
+  $("#f-empty").setAttribute("aria-pressed", !!w.empty); $("#f-ign").setAttribute("aria-pressed", !!w.ign);
+  updateHistButtons();
+  renderDispControls();
+  // the this-drop sliders start again from the plate's Tune settings on every drop
+  if (dropDet.at !== S.sid + ":" + S.cur) dropDet = { at: S.sid + ":" + S.cur, sens: S.det.sens, size: S.det.size };
+  $("#d-sens").value = dropDet.sens; $("#d-sens-v").textContent = (dropDet.sens > 0 ? "+" : "") + dropDet.sens.toFixed(2);
+  $("#d-size").value = dropDet.size; $("#d-size-v").textContent = "× " + dropDet.size.toFixed(2);
+  renderMap();
+  save();
+}
+function wellState(w) {
+  if (w.ign) return "na";
+  if (w.tm.some(Boolean)) return "inf";
+  if (w.edited) return "edited";
+  if (w.seen || !w.auto) return w.seen ? "seen" : "";
+  return "auto";
+}
+function renderMap() {
+  const m = $("#c-map");
+  m.style.gridTemplateColumns = `14px repeat(${S.cols}, minmax(0, 1fr))`;
+  let h = `<span class="mh"></span>`;
+  for (let k = 0; k < S.cols; k++) h += `<span class="mh">${k + 1}</span>`;
+  for (let r = 0; r < S.rows; r++) {
+    h += `<span class="mh">${LETTERS[r]}</span>`;
+    for (let k = 0; k < S.cols; k++) {
+      const i = r * S.cols + k, w = W(i), st = wellState(w);
+      const lab = w.ign ? "–" : w.tm.some(Boolean) ? "∞" : w.m.length;
+      h += `<button class="${st}${i === S.cur ? " cur" : ""}" data-go="${i}" aria-label="${wellName(i)}: ${lab}">${lab}</button>`;
+    }
+  }
+  m.innerHTML = h;
+}
+function drawDrop() {
+  const cv = $("#c-canvas"), ctx = cv.getContext("2d");
+  const dpr = cv._dpr || 1, w = cv._w, h = cv._h; if (!w) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#0c0e0d"; ctx.fillRect(0, 0, w, h);
+  const i = S.cur, [cx, cy] = wellCenter(i), p = pitch();
+  const half = p * 0.58, side = Math.min(w, h), s = side / (2 * half);
+  cv2 = { s, half, ox: (w - side) / 2, oy: (h - side) / 2, cx, cy };
+  ctx.imageSmoothingQuality = "high";
+  drawAdjusted(ctx, cx, cy, half, cv2.ox, cv2.oy, side, dpr, DISP);
+  const X = (dx) => cv2.ox + side / 2 + dx * s, Y = (dy) => cv2.oy + side / 2 + dy * s;
+  const wl = W(i);
+  if (peeking) { $("#c-overlay").textContent = `${wellName(i)} · marks hidden`; return; }
+  // counting area
+  ctx.setLineDash([6, 6]); ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(X(0), Y(0), p * S.grid.maskK * s, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+  const mr = markR();
+  for (const m of wl.m) {
+    const x = X(m[0]), y = Y(m[1]), col = hexColor(S.types[m[2]]?.color);
+    ctx.lineWidth = 4.5; ctx.strokeStyle = "rgba(0,0,0,.65)"; ctx.beginPath(); ctx.arc(x, y, mr, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = col; ctx.beginPath(); ctx.arc(x, y, mr, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill();
+  }
+  if (wl.ign || wl.empty) {
+    ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(cv2.ox, cv2.oy, side, side);
+    ctx.fillStyle = "#fff"; ctx.font = '600 22px "IBM Plex Sans", sans-serif'; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(wl.ign ? "Ignored: exported as NA" : "Marked empty", w / 2, h / 2);
+  }
+  $("#c-overlay").textContent = `${wellName(i)} · ${wl.ign ? "NA" : wl.m.length + " marked"}`;
+}
+// ---------- view adjustments (display only) ----------
+const V = () => (S.adj ||= { b: 0, c: 0, s: 0 });
+// view-only settings for the Count screen, kept on this device
+let DISP = { b: 0, c: 0, s: 0 };
+try { const d = JSON.parse(localStorage.getItem("cfu.view") || "null"); if (d) DISP = Object.assign(DISP, d); } catch (e) {}
+const viewCv = document.createElement("canvas"), viewCtx = viewCv.getContext("2d", { willReadFrequently: true });
+let viewCache = { key: "", ok: false };
+function boxBlur(src, w, h, r, st) {
+  // separable box blur of the three colour channels; st = values per pixel in src (4 for RGBA, 3 for RGB)
+  const tmp = new Float32Array(w * h * 3), out = new Float32Array(w * h * 3), n = 2 * r + 1;
+  for (let y = 0; y < h; y++) for (let ch = 0; ch < 3; ch++) {
+    const row = y * w; let acc = 0;
+    for (let k = -r; k <= r; k++) acc += src[(row + Math.min(w - 1, Math.max(0, k))) * st + ch];
+    for (let x = 0; x < w; x++) { tmp[(row + x) * 3 + ch] = acc / n; acc += src[(row + Math.min(w - 1, x + r + 1)) * st + ch] - src[(row + Math.max(0, x - r)) * st + ch]; }
+  }
+  for (let x = 0; x < w; x++) for (let ch = 0; ch < 3; ch++) {
+    let acc = 0;
+    for (let k = -r; k <= r; k++) acc += tmp[(Math.min(h - 1, Math.max(0, k)) * w + x) * 3 + ch];
+    for (let y = 0; y < h; y++) { out[(y * w + x) * 3 + ch] = acc / n; acc += tmp[(Math.min(h - 1, y + r + 1) * w + x) * 3 + ch] - tmp[(Math.max(0, y - r) * w + x) * 3 + ch]; }
+  }
+  return out;
+}
+// brightness, contrast and sharpness on an RGBA buffer, in place (sharpen first, then contrast and brightness)
+function adjustPixels(d, w, h, v) {
+  if (v.s > 0) {
+    const bl = boxBlur(boxBlur(d, w, h, 1, 4), w, h, 1, 3); // two box passes ≈ a small Gaussian
+    for (let i = 0, j = 0; i < d.length; i += 4, j += 3) for (let ch = 0; ch < 3; ch++) d[i + ch] = d[i + ch] + v.s * (d[i + ch] - bl[j + ch]);
+  }
+  if (v.b || v.c) { const c = 1 + v.c, b = v.b * 255; for (let i = 0; i < d.length; i += 4) { d[i] = (d[i] - 128) * c + 128 + b; d[i + 1] = (d[i + 1] - 128) * c + 128 + b; d[i + 2] = (d[i + 2] - 128) * c + 128 + b; } }
+}
+const isPlain = (v) => !v.b && !v.c && !v.s;
+function drawAdjusted(ctx, cx, cy, half, ox, oy, side, dpr, v) {
+  if (isPlain(v)) { ctx.drawImage(img, cx - half, cy - half, 2 * half, 2 * half, ox, oy, side, side); return; }
+  // work at the scan's own resolution (enlarging adds no detail), as detection does
+  const px = Math.max(16, Math.round(2 * half)), key = [S.sid, S.cur, cx, cy, half, px, v.b, v.c, v.s].join("|");
+  if (viewCache.key !== key) {
+    try {
+      viewCv.width = px; viewCv.height = px;
+      viewCtx.drawImage(img, cx - half, cy - half, 2 * half, 2 * half, 0, 0, px, px);
+      const id = viewCtx.getImageData(0, 0, px, px);
+      adjustPixels(id.data, px, px, v);
+      viewCtx.putImageData(id, 0, 0);
+      viewCache = { key, ok: true };
+    } catch (e) { viewCache = { key, ok: false }; }
+  }
+  if (viewCache.ok) { ctx.imageSmoothingQuality = "high"; ctx.drawImage(viewCv, 0, 0, px, px, ox, oy, side, side); }
+  else ctx.drawImage(img, cx - half, cy - half, 2 * half, 2 * half, ox, oy, side, side);
+}
+const pct = (v) => (v > 0 ? "+" : "") + Math.round(v * 100) + "%";
+function renderTuneControls() {
+  const v = V();
+  $("#img-b").value = v.b; $("#img-c").value = v.c; $("#img-s").value = v.s;
+  $("#img-b-v").textContent = pct(v.b); $("#img-c-v").textContent = pct(v.c); $("#img-s-v").textContent = v.s ? "× " + v.s.toFixed(1) : "off";
+  $("#maskk").value = S.grid ? S.grid.maskK : 0.46; $("#maskk-v").textContent = S.grid ? Math.round(S.grid.maskK * 200) + "% of spacing" : "";
+  for (const b of $$("#bgmode button")) b.setAttribute("aria-pressed", b.dataset.bg === (S.bg || "dark"));
+  $("#sens").value = S.det.sens; $("#sens-v").textContent = (S.det.sens > 0 ? "+" : "") + S.det.sens.toFixed(2);
+  $("#csize").value = S.det.size; $("#csize-v").textContent = "× " + S.det.size.toFixed(2);
+}
+function renderDispControls() {
+  $("#v-b").value = DISP.b; $("#v-c").value = DISP.c; $("#v-s").value = DISP.s;
+  $("#v-b-v").textContent = pct(DISP.b); $("#v-c-v").textContent = pct(DISP.c); $("#v-s-v").textContent = DISP.s ? "× " + DISP.s.toFixed(1) : "off";
+}
+for (const [id, k] of [["#img-b", "b"], ["#img-c", "c"], ["#img-s", "s"]]) $(id).addEventListener("input", (e) => { V()[k] = +e.target.value; tuneChanged(true); });
+$("#bgmode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b || b.dataset.bg === S.bg) return; S.bg = b.dataset.bg; tuneChanged(true); });
+$("#img-reset").onclick = () => { S.adj = { b: 0, c: 0, s: 0 }; tuneChanged(true); };
+$("#sens").addEventListener("input", (e) => { S.det.sens = +e.target.value; tuneChanged(false); });
+$("#csize").addEventListener("input", (e) => { S.det.size = +e.target.value; tuneChanged(false); });
+const saveDisp = () => { try { localStorage.setItem("cfu.view", JSON.stringify(DISP)); } catch (e) {} };
+for (const [id, k] of [["#v-b", "b"], ["#v-c", "c"], ["#v-s", "s"]]) $(id).addEventListener("input", (e) => { DISP[k] = +e.target.value; saveDisp(); renderDispControls(); drawDrop(); });
+$("#v-reset").onclick = () => { DISP = { b: 0, c: 0, s: 0 }; saveDisp(); renderDispControls(); drawDrop(); };
+
+// ---------- tune: live preview on sample drops ----------
+let tuneSample = null, tuneRound = 0, tuneTimer = null;
+const tileCv = document.createElement("canvas"), tileCtx = tileCv.getContext("2d");
+// image, counting area: the calibration changes; sensitivity, size: only the preview
+function tuneChanged(recal) {
+  if (recal) invalidateCal();
+  renderTuneControls(); save();
+  clearTimeout(tuneTimer); tuneTimer = setTimeout(previewTune, recal ? 300 : 60);
+}
+async function pickSample() {
+  // spread the sample over the plate by how much of each drop is covered by colonies
+  const cal = await ensureCal("#t-prog"), p = pitch(), half = Math.ceil(p * 0.5) + 2, r = p * S.grid.maskK * cropScale();
+  const cov = [];
+  for (let i = 0; i < nWells(); i++) {
+    const c = crop(i, half), cx0 = (c.w - 1) / 2; let n = 0, m = 0;
+    for (let y = 0; y < c.h; y += 2) for (let x = 0; x < c.w; x += 2) {
+      if ((x - cx0) ** 2 + (y - cx0) ** 2 > r * r) continue; m++;
+      const j = (y * c.w + x) * 4; if (0.4 * c.rgba[j] + 0.45 * c.rgba[j + 1] + 0.15 * c.rgba[j + 2] >= cal.threshold) n++;
+    }
+    cov.push([i, m ? n / m : 0]);
+    if (i % 24 === 0) await tick();
+  }
+  cov.sort((a, b) => a[1] - b[1]);
+  const qs = [0.02, 0.16, 0.3, 0.44, 0.58, 0.72, 0.86, 0.97].map((q) => Math.min(0.995, (q + tuneRound * 0.037) % 1));
+  const pick = []; for (const q of qs) { let k = Math.floor(q * (cov.length - 1)); while (pick.includes(cov[k][0]) && k < cov.length - 1) k++; if (!pick.includes(cov[k][0])) pick.push(cov[k][0]); }
+  tuneSample = pick.sort((a, b) => a - b);
+}
+async function renderTune() {
+  renderTuneControls();
+  const fresh = !plateHasCounts(), un = uncheckedWells().length;
+  $("#detect-all").textContent = fresh ? "Detect on all drops" : `Detect again on the ${un} drop${un === 1 ? "" : "s"} not checked yet`;
+  $("#detect-all").disabled = !fresh && un === 0;
+  $("#t-all").hidden = fresh; $("#t-all-confirm").hidden = true;
+  $("#t-status").textContent = fresh ? "" : "Drops you have checked or corrected are kept.";
+  if (!tuneSample || tuneSample.some((i) => i >= nWells())) await pickSample();
+  previewTune();
+}
+$("#t-other").onclick = async () => { tuneRound++; await pickSample(); previewTune(); };
+let previewing = false, previewAgain = false;
+async function previewTune() {
+  if (S.view !== "tune" || !S.grid || !img) return;
+  if (previewing) { previewAgain = true; return; }
+  previewing = true;
+  try {
+    do {
+      previewAgain = false;
+      if (!tuneSample) await pickSample();
+      const cal = await ensureCal("#t-prog"), p = pitch(), half = Math.ceil(p * 0.5) + 2;
+      const opts = detOpts(cal, S.det.sens, S.det.size);
+      const grid = $("#t-grid");
+      if (grid.children.length !== tuneSample.length || [...grid.children].some((t, k) => +t.dataset.i !== tuneSample[k]))
+        grid.innerHTML = tuneSample.map((i) => `<button class="tile" data-i="${i}" aria-label="Open ${wellName(i)} in Count"><canvas></canvas><span></span></button>`).join("");
+      for (const t of grid.children) {
+        const i = +t.dataset.i, c = crop(i, half, true);
+        const res = CFUDetect.detect({ rgba: c.rgba, w: c.w, h: c.h, maskR: p * S.grid.maskK * c.k }, opts);
+        const cv = t.querySelector("canvas"), dpr = window.devicePixelRatio || 1, sz = Math.max(60, Math.round(cv.clientWidth * dpr));
+        cv.width = sz; cv.height = sz;
+        tileCv.width = c.w; tileCv.height = c.h; tileCtx.putImageData(new ImageData(c.view, c.w, c.h), 0, 0);
+        const g = cv.getContext("2d"), k = sz / c.w; g.imageSmoothingQuality = "high"; g.drawImage(tileCv, 0, 0, sz, sz);
+        g.setLineDash([5 * dpr, 5 * dpr]); g.strokeStyle = isLight() ? "rgba(0,0,0,.35)" : "rgba(255,255,255,.4)"; g.lineWidth = 1.2 * dpr; g.beginPath(); g.arc(sz / 2, sz / 2, p * S.grid.maskK * c.k * k, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
+        const mr = Math.max(4 * dpr, opts.r0 * k * 0.5);
+        for (const q of res.points) { g.lineWidth = 3 * dpr; g.strokeStyle = "rgba(0,0,0,.6)"; g.beginPath(); g.arc(q.x * k, q.y * k, mr, 0, Math.PI * 2); g.stroke(); g.lineWidth = 1.8 * dpr; g.strokeStyle = hexColor(S.types[0] && S.types[0].color); g.beginPath(); g.arc(q.x * k, q.y * k, mr, 0, Math.PI * 2); g.stroke(); }
+        const w = S.wells[wellName(i)];
+        t.querySelector("span").textContent = `${wellName(i)} · ${res.points.length}` + (w && (w.seen || w.edited) ? ` (counted ${w.ign ? "NA" : w.m.length})` : "");
+        await tick();
+      }
+    } while (previewAgain);
+  } finally { previewing = false; setProg("#t-prog", null); }
+}
+$("#t-grid").addEventListener("click", (e) => { const t = e.target.closest(".tile"); if (t) { S.cur = +t.dataset.i; show("count"); } });
+function markR() { const r0 = S.cal ? (S.cal.r0 * S.det.size) / (S.cal.f || 1) : pitch() * 0.08; return Math.max(7, Math.min(r0 * cv2.s * 0.5, 34)); }
+
+function go(i) { if (i < 0 || i >= nWells()) return; S.cur = i; renderCount(); }
+function next(d) { go(Math.max(0, Math.min(nWells() - 1, S.cur + d))); }
+$("#c-prev").onclick = $("#c-prev2").onclick = () => next(-1);
+$("#c-next").onclick = $("#c-next2").onclick = () => next(1);
+$("#c-nextun").onclick = () => {
+  for (let k = 1; k <= nWells(); k++) { const i = (S.cur + k) % nWells(); if (!W(i).seen) return go(i); }
+  toast("Every drop has been checked");
+};
+$("#c-map").addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b) go(+b.dataset.go); });
+$("#c-types").addEventListener("click", (e) => {
+  const t = e.target.closest("[data-type]"), tm = e.target.closest("[data-tm]");
+  if (t) { S.active = +t.dataset.type; renderCount(); }
+  if (tm) { const k = +tm.dataset.tm, w = W(S.cur); pushUndo(snapshot([S.cur])); w.tm[k] = !w.tm[k]; if (w.tm[k]) { w.ign = false; w.empty = false; } w.edited = true; renderCount(); }
+});
+$("#tapmode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { S.tapMode = b.dataset.m; renderCount(); } });
+$("#f-empty").onclick = () => { const w = W(S.cur); pushUndo(snapshot([S.cur])); w.empty = !w.empty; if (w.empty) { w.m = []; w.ign = false; w.tm = []; } w.edited = true; renderCount(); };
+$("#f-ign").onclick = () => { const w = W(S.cur); pushUndo(snapshot([S.cur])); w.ign = !w.ign; if (w.ign) w.empty = false; w.edited = true; renderCount(); };
+$("#c-clear").onclick = () => { const w = W(S.cur); if (!w.m.length) return; pushUndo(snapshot([S.cur])); w.m = []; w.edited = true; renderCount(); };
+$("#c-undo").onclick = undo;
+$("#c-redo").onclick = redo;
+$("#d-sens").addEventListener("input", (e) => { dropDet.sens = +e.target.value; $("#d-sens-v").textContent = (dropDet.sens > 0 ? "+" : "") + dropDet.sens.toFixed(2); });
+$("#d-size").addEventListener("input", (e) => { dropDet.size = +e.target.value; $("#d-size-v").textContent = "× " + dropDet.size.toFixed(2); });
+$("#d-redo").onclick = async () => {
+  if (busy) return; busy = true;
+  const u = snapshot([S.cur]);
+  try { await detectWells([S.cur], "#c-prog", { sens: dropDet.sens, size: dropDet.size }); pushUndo(u); W(S.cur).seen = true; renderCount(); toast(`Detected again on ${wellName(S.cur)}`); }
+  finally { busy = false; }
+};
+
+// taps on the drop
+(() => {
+  const cv = $("#c-canvas"); let down = null;
+  const pos = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  cv.addEventListener("pointerdown", (e) => { down = { p: pos(e), t: Date.now(), id: e.pointerId }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointerup", (e) => {
+    if (!down) return; const [x, y] = pos(e), [x0, y0] = down.p; down = null;
+    const dx = x - x0, dy = y - y0;
+    if (Math.abs(dx) > 70 && Math.abs(dy) < 50) return next(dx < 0 ? 1 : -1); // swipe
+    if (Math.hypot(dx, dy) > 12) return;
+    tapAt(x0, y0);
+  });
+  cv.addEventListener("pointercancel", () => (down = null));
+})();
+// hold the button (or the H key) to see the drop without marks
+let peeking = false;
+function setPeek(on) { if (peeking === on) return; peeking = on; $("#c-peek").setAttribute("aria-pressed", on); $("#c-peek").textContent = on ? "Marks hidden" : "Hold to hide marks"; drawDrop(); }
+(() => {
+  const b = $("#c-peek");
+  b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); setPeek(true); });
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(ev, () => setPeek(false));
+  b.addEventListener("contextmenu", (e) => e.preventDefault());
+  document.addEventListener("keyup", (e) => { if (e.key === "h" || e.key === "H") setPeek(false); });
+  window.addEventListener("blur", () => setPeek(false));
+})();
+function tapAt(x, y) {
+  if (peeking) return;
+  const w = W(S.cur); if (w.ign) return;
+  const side = Math.min(cv2.half * 2 * cv2.s, 1e9);
+  const ix = (x - cv2.ox - side / 2) / cv2.s, iy = (y - cv2.oy - side / 2) / cv2.s;
+  if (Math.abs(ix) > cv2.half || Math.abs(iy) > cv2.half) return;
+  const hit = Math.max(18, markR() * 1.3) / cv2.s;
+  let best = -1, bd = hit;
+  w.m.forEach((m, k) => { const d = Math.hypot(m[0] - ix, m[1] - iy); if (d < bd) { bd = d; best = k; } });
+  if (best >= 0 && S.tapMode === "retype" && w.m[best][2] === S.active) return; // already that type: nothing changes
+  pushUndo(snapshot([S.cur]));
+  if (best >= 0) {
+    if (S.tapMode === "retype") w.m[best][2] = S.active;
+    else w.m.splice(best, 1);
+  } else { w.m.push([+ix.toFixed(1), +iy.toFixed(1), S.active]); w.empty = false; w.tm[S.active] = false; }
+  w.edited = true; renderCount();
+}
+document.addEventListener("keydown", (e) => {
+  if (S.view !== "count" || e.target.closest("input, select, textarea")) return;
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
+  if (e.ctrlKey && e.key.toLowerCase() === "y") { e.preventDefault(); return redo(); }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === "h" || e.key === "H") { e.preventDefault(); setPeek(true); return; }
+  if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); next(1); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); next(-1); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); next(S.cols); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); next(-S.cols); }
+  else { const t = S.types.findIndex((t) => t.key && t.key.toLowerCase() === e.key.toLowerCase()); if (t >= 0) { S.active = t; renderCount(); } }
+});
+
+// ---------- export ----------
+function javaDouble(x) {
+  x = +x; if (x !== x) return "NA"; if (!isFinite(x)) return String(x);
+  if (x === 0) return "0.0";
+  const a = Math.abs(x);
+  if (a >= 1e-3 && a < 1e7) return Number.isInteger(x) ? x.toFixed(1) : String(x);
+  let e = Math.floor(Math.log10(a)), m = x / Math.pow(10, e);
+  if (Math.abs(m) >= 10) { m /= 10; e++; }
+  m = +m.toPrecision(15);
+  return (Number.isInteger(m) ? m.toFixed(1) : String(m)) + "E" + e;
+}
+function cellValues(i) {
+  const w = W(i), n = S.types.length;
+  if (w.ign) return Array(n + 1).fill("NA");
+  if (w.empty) return Array(n + 1).fill("0");
+  return [...S.types.map((_, t) => (w.tm[t] ? "Inf" : String(w.m.filter((m) => m[2] === t).length))), "0"];
+}
+function buildCSV() {
+  const clean = (s) => String(s ?? "").replace(/[;\r\n]/g, " ");
+  const head = [...S.fields.map((f) => clean(f.name)), "WELL", "Volume", "Dilution", ...S.types.map((t) => clean(t.name)), "NA"];
+  const lines = [head.join(";")];
+  for (let i = 0; i < nWells(); i++) lines.push([...S.fields.map((f) => clean(f.value)), wellName(i), javaDouble(S.volume), javaDouble(dilutionFor(i)), ...cellValues(i)].join(";"));
+  return lines.join("\r\n") + "\r\n";
+}
+// COUNTS_<scan name>.csv; when several plates come from the same scan, the plate name (and replicate) keeps them apart
+function fileBase() {
+  const clean = (x) => String(x || "").trim().replace(/[\\/:*?"<>|\s]+/g, "_");
+  const scan = S.image ? S.image.name.replace(/\.[^.]+$/, "") : "";
+  if (!scan) return clean(S.fields.map((f) => String(f.value || "").trim()).filter(Boolean).join("_")) || "plate";
+  const same = PLATES.filter((p) => p.imgKey && p.imgKey === S.imgKey);
+  if (same.length <= 1) return clean(scan);
+  const name = plateNameOf(S), rep = repOf(S);
+  const nameClash = same.filter((p) => p.name === name).length > 1;
+  return clean(scan + "_" + name + (nameClash && rep ? "_rep" + rep : ""));
+}
+function defaultName() { return "COUNTS_" + fileBase() + ".csv"; }
+function renderExport() {
+  const n = nWells(); let seen = 0, total = 0, inf = 0, na = 0;
+  for (let i = 0; i < n; i++) { const w = W(i); if (w.seen) seen++; if (w.ign) na++; else if (w.tm.some(Boolean)) inf++; if (!w.ign && !w.empty) total += w.m.length; }
+  $("#x-kv").innerHTML = `<div><b>${seen}/${n}</b><span>Drops checked</span></div><div><b>${total}</b><span>Colonies marked</span></div><div><b>${inf}</b><span>Too many (Inf)</span></div><div><b>${na}</b><span>Ignored (NA)</span></div>`;
+  let t = `<table><thead><tr><th></th>${Array.from({ length: S.cols }, (_, k) => `<th>${k + 1}</th>`).join("")}</tr></thead><tbody>`;
+  for (let r = 0; r < S.rows; r++) {
+    t += `<tr><th>${LETTERS[r]}</th>`;
+    for (let k = 0; k < S.cols; k++) {
+      const i = r * S.cols + k, w = W(i), v = cellValues(i).slice(0, S.types.length);
+      const cls = w.ign ? "na" : v.includes("Inf") ? "inf" : w.auto && !w.seen ? "auto" : "";
+      t += `<td class="${cls}">${v.join(" · ")}</td>`;
+    }
+    t += "</tr>";
+  }
+  $("#x-table").innerHTML = t + "</tbody></table>";
+  if (!S.fileName) $("#x-name").value = defaultName(); else $("#x-name").value = S.fileName;
+  const csv = buildCSV().split("\r\n");
+  $("#x-preview").textContent = csv.slice(0, 14).join("\n") + (csv.length > 15 ? `\n… ${csv.length - 15} more rows` : "");
+  const un = n - seen;
+  $("#x-msg").className = "msg " + (un ? "warn" : ""); $("#x-msg").textContent = un ? `${un} drops have not been looked at yet.` : "";
+  $("#x-confirm").hidden = true;
+}
+$("#x-name").addEventListener("input", (e) => { S.fileName = e.target.value === defaultName() ? "" : e.target.value; save(); });
+function fileName() { let f = ($("#x-name").value || defaultName()).trim(); if (!/\.csv$/i.test(f)) f += ".csv"; return f; }
+let downloads = null;
+(async () => { try { downloads = window.claude?.use ? await window.claude.use("downloads") : null; } catch (e) { downloads = null; } })();
+async function saveFile(name, data, mime, msg, fallbackHint) {
+  if (downloads) {
+    try { await downloads.save({ filename: name, data }); msg.className = "msg ok"; msg.textContent = `Saved ${name}`; return true; }
+    catch (e) {
+      const c = e && e.code;
+      msg.className = "msg " + (c === "declined" ? "" : "err");
+      msg.textContent = c === "declined" ? "Save cancelled." : c === "rate_limited" ? "A save prompt is already open." : "Saving is not available here." + (fallbackHint || "");
+    }
+    return;
+  }
+  try {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data], { type: mime })); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    msg.className = "msg ok"; msg.textContent = `Saved ${name}`; return true;
+  } catch (e) { msg.className = "msg err"; msg.textContent = "Saving is not available here." + (fallbackHint || ""); }
+  return false;
+}
+function markSaved(kind) { const m = plateMeta(S.sid); if (m) { m[kind] = Date.now(); saveNow(); } }
+$("#x-save").onclick = async () => { if (await saveFile(fileName(), buildCSV(), "text/csv", $("#x-msg"), " Use Copy CSV text instead.")) markSaved("csv"); };
+
+// ---------- progress files ----------
+const PROG_KEYS = ["fields", "types", "volume", "dilMode", "dil", "rows", "cols", "grid", "cal", "det", "adj", "bg", "wells", "cur", "active", "fileName"];
+function progressName() { return fileName().replace(/^COUNTS_/i, "PROGRESS_").replace(/\.csv$/i, ".json"); }
+function buildProgress() {
+  const st = {}; for (const k of PROG_KEYS) st[k] = S[k];
+  let seen = 0; for (let i = 0; i < nWells(); i++) if (W(i).seen) seen++;
+  return JSON.stringify({ app: "cfu-drop-counter", appVersion: APP_VERSION, kind: "progress", version: 1, savedAt: new Date().toISOString(), image: S.image, checked: seen, drops: nWells(), state: st });
+}
+async function saveProgress(msgEl) { if (!S.grid) { msgEl.className = "msg warn"; msgEl.textContent = "Place the grid first."; return; } if (await saveFile(progressName(), buildProgress(), "application/json", msgEl)) markSaved("backup"); }
+$("#c-progress").onclick = () => saveProgress($("#c-pmsg"));
+$("#x-progress").onclick = () => saveProgress($("#x-msg"));
+let pendingProgress = null;
+function progInfo(html, cls) { const e = $("#prog-info"); e.hidden = !html; e.className = "msg " + (cls || ""); e.innerHTML = html || ""; }
+async function applyProgress(p) {
+  const st = p.state;
+  // reopen as its own plate in the list, using the scan that is loaded now
+  const hasWork = S.grid || Object.values(S.wells).some((w) => w.m.length || w.seen);
+  if (hasWork) {
+    await saveNow();
+    const image = S.image, imgKey = S.imgKey;
+    setS(freshFromTemplate()); S.image = image; S.imgKey = imgKey;
+    S.sid = newId();
+    PLATES.unshift({ id: S.sid, name: "", scan: image.name, imgKey, created: Date.now(), updated: Date.now(), checked: 0, total: 0, backup: p.savedAt ? Date.parse(p.savedAt) : null, csv: null });
+  }
+  for (const k of PROG_KEYS) if (st[k] !== undefined) S[k] = st[k];
+  S.wells = S.wells || {}; S.cur = Math.min(S.cur || 0, nWells() - 1); undoStack = []; redoStack = [];
+  const m = plateMeta(S.sid); if (m && !m.backup && p.savedAt) m.backup = Date.parse(p.savedAt);
+  pendingProgress = null; progInfo("");
+  tmplSave(); await saveNow();
+  show("count");
+  toast(`Progress reopened: ${p.checked ?? "?"} of ${p.drops ?? nWells()} drops were checked`, 3800);
+}
+function progressMatches(p) {
+  if (!S.image || !p.image) return { ok: false };
+  const dims = S.image.w === p.image.w && S.image.h === p.image.h;
+  return { ok: dims, sameName: S.image.name === p.image.name };
+}
+$("#pfile").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  let p = null;
+  try { p = JSON.parse(await f.text()); } catch (err) {}
+  if (!p || p.app !== "cfu-drop-counter" || p.kind !== "progress" || !p.state || !p.image) { progInfo(`“${esc(f.name)}” is not a progress file from this app.`, "err"); return; }
+  const m = progressMatches(p);
+  if (m.ok) {
+    if (!m.sameName) toast(`The scan is named differently (${p.image.name}) but has the same size, so the marks were placed on it.`, 4500);
+    return applyProgress(p);
+  }
+  pendingProgress = p;
+  progInfo(`Progress file read. Now choose its scan: <b>${esc(p.image.name)}</b> (${p.image.w} × ${p.image.h} px).`, "warn");
+});
+$("#x-copy").onclick = async () => {
+  const msg = $("#x-msg"), csv = buildCSV();
+  try { await navigator.clipboard.writeText(csv); msg.className = "msg ok"; msg.textContent = "CSV copied. Paste it into a text file named " + fileName(); }
+  catch (e) { const pre = $("#x-preview"); pre.textContent = csv; const r = document.createRange(); r.selectNodeContents(pre); const s = getSelection(); s.removeAllRanges(); s.addRange(r); msg.className = "msg warn"; msg.textContent = "Copy was blocked. The full text is selected below; copy it from there."; }
+};
+let pending = null;
+function ask(text, fn) { pending = fn; $("#x-confirm-t").textContent = text; $("#x-confirm").hidden = false; }
+$("#x-confirm-no").onclick = () => { $("#x-confirm").hidden = true; pending = null; };
+$("#x-confirm-yes").onclick = () => { $("#x-confirm").hidden = true; const f = pending; pending = null; if (f) f(); };
+$("#x-nextplate").onclick = async () => {
+  await saveNow();
+  const image = S.image, imgKey = S.imgKey, grid = S.grid ? JSON.parse(JSON.stringify(S.grid)) : null;
+  setS(freshFromTemplate()); S.image = image; S.imgKey = imgKey; S.grid = grid;
+  const rep = S.fields.find((f) => /^replicate$/i.test(f.name) && f.type === "int");
+  if (rep && /^\d+$/.test(rep.value)) rep.value = String(+rep.value + 1);
+  S.sid = newId();
+  PLATES.unshift({ id: S.sid, name: plateNameOf(S), scan: image ? image.name : "", imgKey, created: Date.now(), updated: Date.now(), checked: 0, total: nWells(), backup: null, csv: null });
+  undoStack = []; redoStack = []; tmplSave(); await saveNow(); show("grid");
+  toast((rep ? `Replicate set to ${rep.value}. ` : "") + "Move the grid onto the next plate. The previous plate is kept in the list.", 4000);
+};
+$("#x-newscan").onclick = () => $("#new-plate").click();
+
+// ---------- load per fly ----------
+function curPlateName() { return plateNameOf(S); }
+function curHasCounts() { return !!(img && S.grid); }
+function wellNameOf(st, i) { return LETTERS[Math.floor(i / st.cols)] + ((i % st.cols) + 1); }
+function dilutionOf(st, i) {
+  const r = Math.floor(i / st.cols), k = i % st.cols;
+  const v = st.dilMode === "row" ? st.dil.row[r] : st.dilMode === "col" ? st.dil.col[k] : st.dil.plate;
+  if (st.dilMode !== "plate" && v === undefined) return parseFloat(st.dil.plate);
+  const n = parseFloat(v); return isFinite(n) ? n : NaN;
+}
+function spotsOf(st, type) {
+  if (!st || !st.grid) return [];
+  const ts = type === "*" ? st.types.map((_, t) => t) : [st.types.findIndex((t) => t.name === type)];
+  if (ts[0] < 0) return [];
+  const rep = st.fields.find((f) => /^replicate$/i.test(String(f.name).trim()));
+  const name = plateNameOf(st), out = [], src = st.sid === S.sid ? "plate being counted" : "plate on this device";
+  for (let i = 0; i < st.rows * st.cols; i++) {
+    const w = st.wells[wellNameOf(st, i)] || { m: [], tm: [] }; let cfu;
+    if (w.ign) cfu = NaN; else if (w.empty) cfu = 0;
+    else { cfu = 0; for (const t of ts) cfu += w.tm && w.tm[t] ? Infinity : w.m.filter((m) => m[2] === t).length; }
+    out.push({ source: src, plateRaw: name, well: wellNameOf(st, i), cfu, rep: rep ? String(rep.value).trim() || "1" : "1", volume: +st.volume, dilFactor: dilutionOf(st, i) });
+  }
+  return out;
+}
+// states of the other plates, read from storage when the Load tab opens
+let plateStates = {};
+async function refreshPlateStates() {
+  const out = {};
+  for (const p of PLATES) { if (p.id === S.sid) continue; try { const raw = await DB.get("st:" + p.id); if (raw) out[p.id] = Object.assign(defaults(), JSON.parse(raw), { sid: p.id }); } catch (e) {} }
+  plateStates = out;
+}
+const picked = (id) => (id in LOADST.picked ? LOADST.picked[id] : id === S.sid);
+function pickedStates() {
+  const out = [];
+  for (const p of PLATES) { if (!picked(p.id)) continue; const st = p.id === S.sid ? S : plateStates[p.id]; if (st && st.grid) out.push(st); }
+  return out;
+}
+function typeOptions() {
+  const set = [];
+  const add = (n) => { if (n && !set.includes(n)) set.push(n); };
+  for (const st of pickedStates()) st.types.forEach((t) => add(t.name));
+  for (const f of S.load.files) LoadEst.countColumns(LoadEst.parseTable(f.text).cols).forEach(add);
+  return set;
+}
+let loadRes = null, loadTimer = null;
+function scheduleLoad() { clearTimeout(loadTimer); loadTimer = setTimeout(() => { computeLoad(); renderLoadResults(); }, 120); }
+function computeLoad() {
+  const L = S.load, opts = typeOptions();
+  if (!L.type || (L.type !== "*" && !opts.includes(L.type))) L.type = opts[0] || "";
+  const spots = [], fileInfo = [];
+  for (const st of pickedStates()) spots.push(...spotsOf(st, L.type));
+  for (const f of L.files) { const r = LoadEst.spotsFromTable(LoadEst.parseTable(f.text), f.name, L.type, +S.volume || 5); spots.push(...r.spots); fileInfo.push(r.info); }
+  let layout = null;
+  if (L.layout) layout = LoadEst.buildLayout(LoadEst.parseTable(L.layout.text), S.rows || 8, S.cols || 12);
+  loadRes = { spots, fileInfo, layout, res: null };
+  if (layout && !layout.problems.length && spots.length) loadRes.res = LoadEst.analyse(spots, layout, { mode: L.mode, maxCFU: L.maxCFU, logbase: L.logbase, homog: L.homog, dupAction: L.dupAction });
+}
+function renderLoad() {
+  const L = S.load;
+  // plates on this device
+  $("#l-plates").innerHTML = PLATES.length ? PLATES.map((p) => {
+    const st = p.id === S.sid ? S : plateStates[p.id], ok = st && st.grid;
+    return `<label class="chk"><input type="checkbox" data-lpick="${p.id}"${picked(p.id) && ok ? " checked" : ""}${ok ? "" : " disabled"}><span>${listName(p)}${p.id === S.sid ? " (open now)" : ""}<span class="hint" style="display:block;margin:0">${ok ? `${p.checked}/${p.total} drops checked` : "grid not placed yet"}</span></span></label>`;
+  }).join("") : `<p class="hint" style="margin:0">No plates on this device yet.</p>`;
+  // type select
+  const opts = typeOptions();
+  if (!L.type || (L.type !== "*" && !opts.includes(L.type))) L.type = opts[0] || "";
+  $("#l-type").innerHTML = opts.map((o) => `<option value="${esc(o)}"${o === L.type ? " selected" : ""}>${esc(o)}</option>`).join("") + (opts.length > 1 ? `<option value="*"${L.type === "*" ? " selected" : ""}>All types added together</option>` : "") + (opts.length ? "" : `<option value="">No counts yet</option>`);
+  for (const r of $$('#l-mode input')) r.checked = r.value === L.mode;
+  $("#l-max").value = L.maxCFU; $("#l-max-row").hidden = L.mode === "none";
+  $("#l-homog").value = L.homog;
+  for (const b of $$("#l-base button")) b.setAttribute("aria-pressed", +b.dataset.b === +L.logbase);
+  for (const b of $$("#l-dup button")) b.setAttribute("aria-pressed", b.dataset.d === L.dupAction);
+  computeLoad(); renderLoadResults();
+}
+function cellFmt(v, col) {
+  if (typeof v === "number") {
+    if (v !== v) return { t: "NA", n: true };
+    if (!isFinite(v)) return { t: v > 0 ? "Inf" : "-Inf", n: true };
+    if (Number.isInteger(v) && Math.abs(v) < 1e7) return { t: String(v), n: true };
+    return { t: String(+v.toPrecision(4)), n: true };
+  }
+  return { t: v == null ? "" : String(v), n: false };
+}
+function htmlTable(rows, cols, opts = {}) {
+  if (!rows || !rows.length) return "";
+  cols = cols || Object.keys(rows[0]);
+  return `<div class="dt${opts.tall ? " tall" : ""}"><table><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${cols.map((c) => {
+    if (c === "Status") { const k = { Detected: "det", "Not detected": "nd", "Above the dilutions used": "abv" }[r[c]] || "fail"; return `<td><span class="st ${k}">${esc(r[c])}</span></td>`; }
+    const f = cellFmt(r[c], c); return `<td class="${f.n ? "n" : ""}">${esc(f.t)}</td>`;
+  }).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+function renderLoadResults() {
+  const L = S.load, R = loadRes; if (!R) return;
+  // files list
+  $("#l-files").innerHTML = L.files.map((f, i) => {
+    const info = R.fileInfo[i] || { problems: [] }, n = R.spots.filter((s) => s.source === f.name).length;
+    const plates = [...new Set(R.spots.filter((s) => s.source === f.name).map((s) => s.plateRaw))];
+    return `<div class="fileitem"><div style="min-width:0"><b>${esc(f.name)}</b><small>${plates.length ? esc(plates.join(", ")) + " · " : ""}${n} drops · plate from ${esc(info.plateFrom || "?")}</small>${info.problems.length ? `<small class="err">${esc(info.problems.join("; "))}</small>` : ""}</div><button class="x" data-rmfile="${i}" aria-label="Remove ${esc(f.name)}">×</button></div>`;
+  }).join("");
+  // layout info
+  const li = $("#l-layout-info");
+  if (!L.layout) li.innerHTML = `<p class="hint" style="margin:0">No layout loaded. It is read only here, so counting stays blind.</p>`;
+  else {
+    const lay = R.layout;
+    const desc = lay.problems.length ? `<div class="flag block">${esc(lay.problems.join("; "))}</div>`
+      : `<div class="hint" style="margin:0">${lay.rows.length} flies · placed by ${esc(lay.wellBy)} · ${lay.plateCol ? `plate from column “${esc(lay.plateCol)}”` : "same flies on every plate"}${lay.meta.length ? ` · carried over: ${esc(lay.meta.join(", "))}` : ""}</div>`;
+    li.innerHTML = `<div class="fileitem"><div style="min-width:0"><b>${esc(L.layout.name)}</b>${desc}</div><button class="x" id="l-layout-rm" aria-label="Remove layout">×</button></div>`;
+    $("#l-layout-rm").onclick = () => { S.load.layout = null; save(); renderLoad(); };
+  }
+  // checks
+  const flags = [], tabs = [];
+  const res = R.res;
+  if (!R.spots.length) flags.push(["info", "Add plates: include the plate being counted, or add COUNTS files."]);
+  if (!L.layout) flags.push(["info", "Choose a layout file to say which fly is in which well."]);
+  for (const fi of R.fileInfo) if (fi.problems.length) flags.push(["warn", `${fi.file}: ${fi.problems.join("; ")}.`]);
+  for (const st of pickedStates()) { let un = 0; for (let i = 0; i < st.rows * st.cols; i++) if (!(st.wells[wellNameOf(st, i)] || {}).seen) un++; if (un) flags.push(["warn", `${plateNameOf(st)}: ${un} drops have not been looked at yet.`]); }
+  if (res) {
+    res.blocking.forEach((b) => flags.push(["block", b.text]));
+    res.warnings.forEach((w) => flags.push([w.kind === "info" ? "info" : "warn", w.text]));
+    if (!res.blocking.length && !res.warnings.length) flags.push(["ok", `${res.nMerged} drops over ${res.nFlies} flies` + (flags.length ? "." : ", nothing flagged.")]);
+    $("#l-dup-row").hidden = !res.tables.twice;
+    const T = res.tables;
+    tabs.push(["Plates", T.plates], ["Counts per dilution", T.series], ["Drops left out", T.dropped]);
+    if (T.dupWells.length) tabs.push(["Wells holding more than one fly", T.dupWells]);
+    if (T.dupSpots.length) tabs.push(["The same drop recorded twice", T.dupSpots]);
+    if (T.orphans.length) tabs.push(["Wells with colonies but no fly", T.orphans]);
+    if (T.twice) tabs.push(["The same dilution recorded twice for a fly", T.twice]);
+  }
+  $("#l-flags").innerHTML = flags.map(([k, t]) => `<div class="flag ${k}">${k === "block" ? "<b>Resolve before estimating:</b> " : ""}${esc(t)}</div>`).join("");
+  $("#l-chk-tables").innerHTML = tabs.map(([t, rows]) => `<details${t === "Plates" ? " open" : ""}><summary>${esc(t)}</summary>${htmlTable(rows)}</details>`).join("");
+  // results
+  const out = $("#l-out");
+  if (!res || !res.flies) { out.hidden = true; return; }
+  out.hidden = false;
+  const tally = {}; for (const f of res.flies) tally[f.Status] = (tally[f.Status] || 0) + 1;
+  const order = ["Detected", "Not detected", "Above the dilutions used", "Estimation failed"];
+  $("#l-sum").textContent = `${res.flies.length} flies: ` + order.filter((k) => tally[k]).map((k) => `${tally[k]} ${k.toLowerCase()}`).join(", ") + `. Loads in log${L.logbase}.`;
+  const lc = `log${L.logbase}_CFU_per_fly`, first = ["ID", ...(loadRes.layout ? loadRes.layout.meta : []), "Status", lc, "se_log", "CFU_per_fly", "LOD_per_fly"];
+  const shown = [...first.filter((c) => res.columns.includes(c)), ...res.columns.filter((c) => !first.includes(c))];
+  $("#l-table").outerHTML = `<div class="dt tall" id="l-table">${htmlTable(res.flies, shown).replace(/^<div class="dt[^"]*">|<\/div>$/g, "")}</div>`;
+}
+function loadSettingsText() {
+  const L = S.load, R = loadRes, res = R && R.res;
+  const lines = [
+    "Per-fly load estimation: settings and checks",
+    "Date: " + new Date().toString(),
+    `App: CFU Drop Counter version ${APP_VERSION}, Load tab (loadEstimate() rewritten in JavaScript, checked against the R version)`,
+    "",
+    "PLATES",
+    ...pickedStates().map((st) => ` plate on this device: ${plateNameOf(st)} (scan ${st.image ? st.image.name : "?"})`),
+    ...L.files.map((f) => " COUNTS file: " + f.name),
+    "",
+    "LAYOUT",
+    " file: " + (L.layout ? L.layout.name : "none"),
+    ...(R && R.layout && !R.layout.problems.length ? [` flies placed by: ${R.layout.wellBy}`, ` plate: ${R.layout.plateCol ? "column " + R.layout.plateCol + ", matched " + (res ? res.match : "?") : "none (same flies on every plate)"}`] : []),
+    "",
+    "DILUTIONS",
+    " from each plate's own setup (Dilution column of each COUNTS file). Factor 1 = undiluted, 5 = 1/5.",
+    "",
+    "ESTIMATION",
+    " colony type: " + (L.type === "*" ? "all types added together" : L.type),
+    " homogenate volume (uL): " + L.homog,
+    " ceiling on a readable count: " + (L.mode === "none" ? "none" : L.maxCFU),
+    " drops above it: " + { ignore: "left out, the rest corrected for the ceiling (truncated Poisson)", censor: "kept as counts known to exceed it (censored Poisson)", none: "not applicable" }[L.mode],
+    " log base: " + L.logbase,
+    " dilution recorded twice for a fly: " + (L.dupAction === "first" ? "first copy only" : "both copies used"),
+    "",
+    "CHECKS",
+    ...(res ? [...res.blocking.map((b) => " BLOCKING: " + b.text), ...res.warnings.map((w) => " " + w.text), " drops left out:", ...res.tables.dropped.map((d) => `   ${d.Reason}: ${d.Drops}`)] : [" not run"]),
+  ];
+  return lines.join("\n") + "\n";
+}
+$("#l-plates").addEventListener("change", (e) => { const c = e.target.closest("[data-lpick]"); if (!c) return; LOADST.picked[c.dataset.lpick] = c.checked; save(); renderLoad(); });
+$("#l-add").addEventListener("change", async (e) => {
+  const fs = [...e.target.files]; e.target.value = "";
+  for (const f of fs) { const text = await f.text(); const i = S.load.files.findIndex((x) => x.name === f.name); if (i >= 0) S.load.files[i] = { name: f.name, text }; else S.load.files.push({ name: f.name, text }); }
+  save(); renderLoad();
+});
+$("#l-files").addEventListener("click", (e) => { const b = e.target.closest("[data-rmfile]"); if (b) { S.load.files.splice(+b.dataset.rmfile, 1); save(); renderLoad(); } });
+$("#l-layout").addEventListener("change", async (e) => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; S.load.layout = { name: f.name, text: await f.text() }; save(); renderLoad(); });
+$("#l-type").addEventListener("change", (e) => { S.load.type = e.target.value; save(); scheduleLoad(); });
+$("#l-mode").addEventListener("change", (e) => { S.load.mode = e.target.value; $("#l-max-row").hidden = S.load.mode === "none"; save(); scheduleLoad(); });
+$("#l-max").addEventListener("input", (e) => { const v = parseInt(e.target.value, 10); if (v >= 1) { S.load.maxCFU = v; save(); scheduleLoad(); } });
+$("#l-homog").addEventListener("input", (e) => { const v = parseFloat(e.target.value); if (v > 0) { S.load.homog = v; save(); scheduleLoad(); } });
+$("#l-base").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; S.load.logbase = +b.dataset.b; for (const x of $$("#l-base button")) x.setAttribute("aria-pressed", x === b); save(); scheduleLoad(); });
+$("#l-dup").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; S.load.dupAction = b.dataset.d; for (const x of $$("#l-dup button")) x.setAttribute("aria-pressed", x === b); save(); scheduleLoad(); });
+const today = () => new Date().toISOString().slice(0, 10);
+$("#l-save").onclick = () => { const res = loadRes && loadRes.res; if (!res || !res.flies) return; saveFile(`load_per_fly_${today()}.csv`, LoadEst.toCSV(res.flies, res.columns), "text/csv", $("#l-msg")); };
+$("#l-save-set").onclick = () => saveFile(`load_per_fly_settings_${today()}.txt`, loadSettingsText(), "text/plain", $("#l-msg"));
+
+// ---------- method tab: copy or save the R code ----------
+$("#v-method").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-copy],[data-save]"); if (!b) return;
+  const id = b.dataset.copy || b.dataset.save, code = document.getElementById(id), text = code.textContent;
+  const msg = b.parentElement.querySelector(".msg");
+  if (b.dataset.copy) {
+    try { await navigator.clipboard.writeText(text); msg.className = "msg ok"; msg.textContent = "Copied"; }
+    catch (err) { const r = document.createRange(); r.selectNodeContents(code); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); msg.className = "msg warn"; msg.textContent = "Copy was blocked: the code is selected, copy it from there."; }
+  } else {
+    const base = b.dataset.name;
+    saveFile(downloads ? base.replace(/\.R$/, "_R.txt") : base, text, "text/plain", msg);
+  }
+});
+
+// ---------- resize ----------
+const ro = new ResizeObserver(() => {
+  if (S.view === "grid") { sizeCanvas($("#g-stage"), $("#g-canvas")); drawGrid(); }
+  if (S.view === "count") { sizeCanvas($("#c-stage"), $("#c-canvas")); drawDrop(); }
+  if (S.view === "tune") { clearTimeout(tuneTimer); tuneTimer = setTimeout(previewTune, 150); }
+});
+ro.observe($("#g-stage")); ro.observe($("#c-stage")); ro.observe($("#t-stage"));
+
+// ---------- boot ----------
+(async () => {
+  tmplLoad();
+  let resumed = false;
+  try {
+    const ld = await DB.get("load");
+    if (ld) {
+      const stored = JSON.parse(ld);
+      LOADST = Object.assign(LOADST, stored);
+      // version 1.0 defaults: ceiling 30, drops above it kept as censored counts (applied once to older settings)
+      if (stored.defaultsV !== 2) { LOADST.mode = "censor"; LOADST.maxCFU = 30; LOADST.defaultsV = 2; }
+    }
+    const pl = await DB.get("plates"); PLATES = pl ? JSON.parse(pl) : [];
+    // one-time move from the single-plate storage of earlier versions
+    if (!pl) {
+      const raw = await DB.get("state"), blob = await DB.get("image");
+      if (raw && blob) {
+        const st = Object.assign(defaults(), JSON.parse(raw));
+        if (st.load) { const o = st.load; LOADST = Object.assign(LOADST, { files: o.files || [], layout: o.layout || null, type: o.type || "", mode: o.mode || "ignore", maxCFU: o.maxCFU || 50, homog: o.homog || 250, logbase: o.logbase || 10, dupAction: o.dupAction || "keep" }); LOADST.mode = "censor"; LOADST.maxCFU = 30; LOADST.defaultsV = 2; delete st.load; }
+        st.sid = newId(); st.imgKey = newId();
+        await DB.put("img:" + st.imgKey, blob); await DB.put("st:" + st.sid, JSON.stringify(st));
+        let seen = 0; for (const w of Object.values(st.wells)) if (w.seen) seen++;
+        PLATES = [{ id: st.sid, name: plateNameOf(st), scan: st.image ? st.image.name : "", imgKey: st.imgKey, created: Date.now(), updated: Date.now(), checked: seen, total: st.rows * st.cols, backup: null, csv: null }];
+        await DB.put("plates", JSON.stringify(PLATES)); await DB.put("current", st.sid); await DB.put("load", JSON.stringify(LOADST));
+        await DB.del("state"); await DB.del("image");
+      }
+    }
+    const cur = await DB.get("current");
+    if (cur && plateMeta(cur)) {
+      const raw = await DB.get("st:" + cur);
+      if (raw) {
+        const st = Object.assign(defaults(), JSON.parse(raw)); st.sid = cur; delete st.load;
+        const blob = st.imgKey ? await DB.get("img:" + st.imgKey) : null;
+        setS(st); await loadHistory(cur);
+        if (blob && st.image && (await loadBlob(blob, st.image.name, false))) resumed = true;
+      }
+    }
+  } catch (e) {}
+  if (!resumed) { setS(freshFromTemplate()); tmplLoad(); }
+  show(resumed ? S.view : "setup");
+  if (resumed) toast(`Resumed ${plateNameOf(S)}`);
+  checkStorage(false);
+})();
+</script>

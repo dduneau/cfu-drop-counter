@@ -1,0 +1,15 @@
+{
+  "name": "cfu-drop-counter",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Build and tests for CFU Drop Counter (index.html in the folder above)",
+  "scripts": {
+    "build": "python3 build.py",
+    "test": "node tests/run_all.js",
+    "validate": "node validation/estimator_vs_R.mjs && node validation/poisson_vs_R.mjs && node validation/pipeline_vs_R.mjs && node validation/app_plate_vs_R.mjs && node validation/r_example_vs_app.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.56.1",
+    "webr": "0.6.0"
+  }
+}

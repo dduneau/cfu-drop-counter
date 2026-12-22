@@ -1,0 +1,18 @@
+import path from 'path'; import { fileURLToPath } from 'url';
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const WEBR = path.resolve(HERE, '../node_modules/webr/dist') + '/';
+const DATA = (f) => path.resolve(HERE, 'data', f);
+const REF_R = path.resolve(HERE, '../method/loadEstimate.R');
+const LOADJS = path.resolve(HERE, '../load.js');
+import { WebR } from 'webr'; import { createRequire } from 'module';
+const L = createRequire(import.meta.url)(LOADJS)._internal;
+const pairs = []; for (const k of [0, 1, 2, 5, 15, 16, 30, 36, 50, 81, 100, 300, 501]) for (const lam of [1e-9, 1e-4, 0.01, 0.5, 3, 10, 29.5, 49, 50, 51, 80, 200, 1000, 1e5]) pairs.push([k, lam]);
+const webR = new WebR({ baseUrl: WEBR, interactive: false }); await webR.init();
+const ks = pairs.map((p) => p[0]).join(','), ls = pairs.map((p) => p[1]).join(',');
+const out = await webR.evalRString(`k <- c(${ks}); l <- c(${ls}); paste(sprintf('%.17g,%.17g,%.17g', dpois(k, l, log=TRUE), ppois(k, l, lower.tail=TRUE, log.p=TRUE), ppois(k, l, lower.tail=FALSE, log.p=TRUE)), collapse=';')`);
+const R = out.split(';').map((x) => x.split(',').map(Number));
+let wd = 0, wl = 0, wu = 0;
+const err = (a, b) => (a === b ? 0 : !isFinite(a) || !isFinite(b) ? (a === b ? 0 : Infinity) : Math.abs(a - b) / Math.max(1, Math.abs(b)));
+pairs.forEach(([k, lam], i) => { wd = Math.max(wd, err(L.ldpois(k, lam), R[i][0])); wl = Math.max(wl, err(L.lppois(k, lam, true), R[i][1])); const u = err(L.lppois(k, lam, false), R[i][2]); if (u > 1e-12) console.log('upper', k, lam, L.lppois(k, lam, false), R[i][2]); wu = Math.max(wu, u); });
+console.log(pairs.length, 'pairs | worst dpois', wd.toExponential(1), '| ppois lower', wl.toExponential(1), '| ppois upper', wu.toExponential(1));
+webR.close(); process.exit(0);

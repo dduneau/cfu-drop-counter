@@ -57,12 +57,15 @@ if (file.exists(ref)) {
          "make them agree before pushing.")
 } else cat("note:", ref, "not found, so the two copies were not compared\n")
 
-chk <- env$loadEstimateOneSample(cfu = c(356, 384, 37, 39), dilution = 1 / c(1000, 1000, 10000, 10000),
-                                 volume = 5, maxCFU = 50, ignoreAboveMaxCFU = TRUE, logbase = 10)
-cat("estimator check (fly A1 of the plate example):",
+# Fly A2 of the plate example, under the app's own defaults: ceiling 30, drops
+# above it kept as counts known to exceed it, as the protocol prescribes.
+chk <- env$loadEstimateOneSample(cfu = c(Inf, Inf, 250, 242, 14, 23, 2, 1),
+                                 dilution = 1 / c(1, 1, 100, 100, 1000, 1000, 10000, 10000),
+                                 volume = 5, maxCFU = 30, ignoreAboveMaxCFU = FALSE, logbase = 10)
+cat("estimator check (fly A2 of the plate example):",
     sprintf("%.3f log10, se %.3f", chk$logload, chk$se.logload), "\n")
-stopifnot("The estimator no longer returns the expected load for fly A1." =
-            abs(chk$logload - 4.886) < 0.01)
+stopifnot("The estimator no longer returns the expected load for fly A2." =
+            abs(chk$logload - 3.561) < 0.01)
 
 ## 4. optional: look at the app locally ------------------------------------------------------------
 # shiny::runApp("LoadEstimateApp")        # uncomment, run, then press Esc to stop

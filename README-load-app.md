@@ -44,15 +44,7 @@ load only your own.
 
 ## The two input files
 
-`templates/` holds two worked examples, one for each shape the layout can take.
-
-**`layout_example.csv` + `counts_example.csv`** — the layout gives the well
-only. 24 flies of two genotypes, two sexes and two ages, spotted in duplicate at
-five dilutions over five agar plates, 240 spots. The same flies sit in the same
-wells on every plate, so the layout is one row per fly and names no plate. The
-dilution appears both as its own column and as one per plate, so this set works
-on the app's defaults and can also be used to try the per-plate dilution. One
-fly's load is above the dilutions used, which is what that status looks like.
+`templates/` holds a worked example.
 
 **`plate_layout_example.csv` + `plate_counts_example.csv`** — the layout gives
 plate and well. 48 flies in two batches of 24, each batch spotted at four
@@ -63,12 +55,11 @@ files often do. Matching exactly joins none of the eight plates and matching on
 the number in the name joins all eight, so the app chooses the number and says
 why.
 
-Both example sets were built from known loads, and both were checked by solving
-the estimator's likelihood independently of the app: the well-only set returns a
-median of −0.014 log₁₀ from the truth over 23 of its 24 flies, and the plate set
-+0.007 log₁₀ over all 48, with a mean absolute error near 0.06 log₁₀ in each.
-That is the size of the measurement error the protocol quotes, so a run on
-either set that comes back near those figures is working.
+The set was built from known loads and was checked by solving the estimator's
+likelihood independently of the app: it returns a median of +0.007 log₁₀ from
+the truth over all 48 flies, with a mean absolute error near 0.06 log₁₀. That is
+the size of the measurement error the protocol quotes, so a run that comes back
+near those figures is working.
 
 **Layout**, one row per fly, or one row per fly and plate:
 

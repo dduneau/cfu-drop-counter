@@ -1,6 +1,6 @@
 # CFU Drop Counter
 
-**Version 1.0**. The version is shown next to the app's name, and written into the progress files and the Load settings record.
+**Version 0.9**. The version is shown next to the app's name, and written into the progress files and the Load settings record.
 
 CFU Drop Counter counts bacterial colonies (CFU) in 5 µL drops plated on a 96-well plate lid filled with agar, and estimates the bacterial load of each fly from those counts. It runs in a web browser on an iPad, a phone or a computer, with nothing to install. Scans and counts are never uploaded. They stay on the device that opens the app.
 
